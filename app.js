@@ -405,11 +405,13 @@ function renderReceipt() {
   document.getElementById('wa').onclick = () => window.open('https://wa.me/?text=' + encodeURIComponent(`${rc.name}: ${rc.claim}. #1 is ${rc.top[0][0]}. Locked in ${fmtDate(rc.at)}. Counter it: ${shareUrl(rc)}`), '_blank', 'noopener');
   document.getElementById('sh').onclick = () => shareCard(rc);
   document.getElementById('sv').onclick = async () => { const blob = await cardBlob(rc); download(blob, `statlab-${idStr(rc.id)}.png`); };
-  document.getElementById('counter').onclick = () => {
+  document.getElementById('counter').onclick = async () => {
+    // Ownership is the account, not the handle remembered in localStorage (which can go stale).
+    let own = mine; if (rc.sid && Cloud.on) { try { const u = await Cloud.me(); if (rc.uid && u) own = rc.uid === u; } catch {} }
     S.w = defaults(); DIALS.forEach(d => { if (rc.w[d.k] != null) S.w[d.k] = rc.w[d.k]; }); S.thr = rc.thr;
     const [a,b] = rc.cmp && BYID.get(rc.cmp[0]) && BYID.get(rc.cmp[1]) ? rc.cmp : [S.a,S.b]; S.a=a; S.b=b;
     S.startLeader = score(BYID.get(S.a),S.w) >= score(BYID.get(S.b),S.w) ? 'a' : 'b'; S.flipped=false; S.more=true; S.draftName=null;
-    S.counter = rc.sid && !mine && Cloud.on ? { sid: rc.sid, by: rc.by, outcome: outOf(rc) } : null;
+    S.counter = rc.sid && !own && Cloud.on ? { sid: rc.sid, by: rc.by, outcome: outOf(rc) } : null;
     history.pushState(null,'',location.pathname); setScreen('flip'); toast(S.counter ? `Duel with @${rc.by}. Their formula, your dials.` : 'Their formula, your dials. Counter away.');
   };
   document.getElementById('own').onclick = () => { S.counter = null; history.pushState(null,'',location.pathname); S.receipt = null; setScreen('home'); };
