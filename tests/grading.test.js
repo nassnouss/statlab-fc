@@ -19,4 +19,8 @@ ok(r8.top.length === 10 && /^\d+ of \d+$/.test(r8.oracleText), 'Top 10 and denom
 const live = JSON.parse(JSON.stringify(snaps)); live.forEach(s => { if (s.gw > 6) delete s.backfilled; if (s.gw > 6) s.updated = '2026-12-28'; });
 const r9 = G.grade(dials, { w: formulas.Default, thr: 270, gw: 6, at: '2026-12-22T00:00:00Z' }, live);
 ok(r9.counts && r9.stamp === 'LIVE' && r9.weeks === 4, 'sanity: simulated live data after lock counts (' + r9.stamp + ', weeks=' + r9.weeks + ')');
+const a = G.grade(dials, { w: formulas['Ball-Winner'], thr: 180, gw: 4, at: '2026-12-21T03:00:00Z' }, snaps);
+ok(a.scout.graded >= 3 && /^\d+ of \d+$/.test(a.scoutText), 'Scout shows "N of M" with 3+ graded Hidden Picks (' + a.scoutText + ')');
+const b = G.grade(dials, { w: formulas.Default, thr: 270, gw: 6, at: '2026-12-21T03:00:00Z' }, snaps);
+ok(b.scout.graded < 3 && b.scoutText === 'Too early', 'Scout "Too early" under 3 graded Hidden Picks (' + b.scout.graded + ' graded)');
 process.exit(fail ? 1 : 0);
