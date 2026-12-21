@@ -49,4 +49,12 @@ ok(rowsAll.filter(r => r.gw === 1).every(r => r.opp_rank === null) && rowsAll.fi
 const r9 = rowsAll.find(r => r.gw === 9); ok(r9.opp_rank === db.rankAt(8).get(r9.opp), 'opponent rank at MW9 = table after MW8');
 const bully = M.run(db, { formula:'per90(xg + xa) where vs bottom_half - per90(xg + xa) where vs top_half', pos:[3, 4], target:'xgi90' }, meta);
 ok(bully.top10.length === 10 && bully.hindsight.graded > 0, `Bully Index runs end to end (${bully.hindsight.verdict}, ${bully.original.sim}% to ${bully.original.name})`);
+// Fair fight: xGI's picks have the same positions as the metric's, so leaning on an easy position never helps
+const posOf = id => db.info.get(id).p, mix = ids => ids.map(posOf).sort().join();
+for (const m of [M.HOUSE[1], M.HOUSE[6], { formula:'per90(tackles)', pos:null, target:'gc90' }]) { const r = M.run(db, m, meta);
+  ok(r.batches.filter(b => !b.running).every(b => b.btop.length === b.top.length && mix(b.btop) === mix(b.top)), `xGI picks the same positions as ${m.name || 'an all-positions metric'}`); }
+const sp = M.samePositions([{ id:1, pos:4 }, { id:2, pos:4 }, { id:3, pos:3 }, { id:4, pos:2 }, { id:5, pos:3 }], [{ pos:3 }, { pos:4 }, { pos:3 }]);
+ok(sp.map(x => x.id).join() === '1,3,5', 'samePositions keeps the best of each position, in order');
+const self = M.run(db, { formula:'per90(xgi)', pos:[2, 3, 4], target:'gc90' }, meta).hindsight;
+ok(self.hits === self.bhits && self.graded === self.bgraded, 'xGI against itself is a dead heat');
 console.log(fail ? `\n${fail} FAILED` : '\nall passed'); process.exit(fail ? 1 : 0);

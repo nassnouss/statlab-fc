@@ -1,6 +1,6 @@
 /* StatLab FC · the five tests on a metric's page (SPEC §5), on FPL per-match data (matches/<season>.json).
    Predicts (rolling: a Top 10 frozen every Matchweek, each pick graded over the next 4 vs the median player at his position,
-   next to the plain xG+xA per 90 baseline), Stable, Finds, Original?, Sane?.
+   next to the plain xG+xA per 90 baseline, which picks as many players from each position as the metric did), Stable, Finds, Original?, Sane?.
    HINDSIGHT: a batch counts only if the metric was published at or before its Matchweek and every snapshot in its window
    arrived after publishing and wasn't backfilled. Everything else is shown as HINDSIGHT and never counts.
    Needs Formula (formula.js) and Grade (grading.js, for the shared constants). Browser (window.Metric) and node. */
@@ -87,6 +87,13 @@ function scoreAt(db, ast, scope, L, lo = 0, minMin) {
   }
   return out.sort((a, b) => b.v - a.v || b.min - a.min || a.id - b.id);   // ties go to the player with more minutes
 }
+/* The baseline's picks for a fair fight: its best players, but as many from each position as the metric picked.
+   Every pick is marked against his own position, and some positions are easier to beat than others. Without this a metric
+   could look better than xGI just by leaning on the easy ones. sorted: scoreAt() output for the baseline. */
+function samePositions(sorted, top) {
+  const need = {}; for (const x of top) need[x.pos] = (need[x.pos] || 0) + 1;
+  return sorted.filter(x => need[x.pos] > 0 && need[x.pos]-- > 0);
+}
 const median = a => { const s = [...a].sort((x, y) => x - y), n = s.length; return n ? (n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2) : 0; };
 function ranks(vals) { const idx = vals.map((v, i) => [v, i]).sort((a, b) => a[0] - b[0]), r = new Array(vals.length); for (let i = 0; i < idx.length;) { let j = i; while (j + 1 < idx.length && idx[j + 1][0] === idx[i][0]) j++; for (let k = i; k <= j; k++) r[idx[k][1]] = (i + j) / 2 + 1; i = j + 1; } return r; }
 function spearman(a, b) {
@@ -113,7 +120,7 @@ function run(db, metric, meta) {
   const live = rec(), hind = rec(), batches = [];
   for (let L = 1; L <= last; L++) {
     const ms = scoreAt(db, ast, scope, L), bs = scoreAt(db, base, scope, L);
-    const top = ms.slice(0, TOP_N), btop = bs.slice(0, TOP_N), b30 = new Set(bs.slice(0, HIDDEN_RANK).map(x => x.id));
+    const top = ms.slice(0, TOP_N), btop = samePositions(bs, top), b30 = new Set(bs.slice(0, HIDDEN_RANK).map(x => x.id));
     const hidden = top.filter(x => !b30.has(x.id) && asOf(db.own[x.id], L) < HIDDEN_OWN).map(x => x.id);
     if (L + W > last) { batches.push({ L, running:true, top:top.map(x => x.id) }); continue; }
     const win = new Map(), usable = id => { if (!win.has(id)) { const w = window_(rowsIn(db, id, L, L + W)); win.set(id, tgt.noMin || w.minutes >= MIN_WINDOW_MIN ? w : null); } return win.get(id); };
@@ -208,6 +215,6 @@ function forkVerdict(child, parent) {
   return c.diff > p.diff + 0.02 ? 'child' : p.diff > c.diff + 0.02 ? 'parent' : 'level';
 }
 
-const api = { boards, forkVerdict, prep, run, scoreAt, spearman, isLive, HOUSE, TARGETS, PANEL, POS, BASELINE, CONST:{ W, HIDDEN_OWN, TWIN, DEF_THR, PUB } };
+const api = { boards, forkVerdict, prep, run, scoreAt, samePositions, spearman, isLive, HOUSE, TARGETS, PANEL, POS, BASELINE, CONST:{ W, HIDDEN_OWN, TWIN, DEF_THR, PUB } };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Metric = api;
 })(typeof window !== 'undefined' ? window : globalThis);
