@@ -3,6 +3,7 @@
 The vaastav CSV mirror lagged weeks behind, so totals are summed from per-matchweek /event/N/live/ data instead.
 Usage: python3 scripts/build_data.py [season=2026-27]   (run weekly; fills any missing finished matchweeks)"""
 import json, os, sys, time, urllib.request, datetime
+from concurrent.futures import ThreadPoolExecutor
 season = sys.argv[1] if len(sys.argv) > 1 else "2026-27"
 API = "https://fantasy.premierleague.com/api/"
 def get(path):
@@ -63,4 +64,44 @@ for gw in range(1, last_gw + 1):
     if gw < last_gw: snap["backfilled"] = True
     json.dump(snap, open(path, "w"), separators=(",", ":")); print("wrote", path)
 idx = sorted(f[:-5] for f in os.listdir(d) if f.startswith("gw") and f.endswith(".json"))
-json.dump({"season": season, "snapshots": idx}, open(os.path.join(d, "index.json"), "w"))
+# meta lets the Metric page check HINDSIGHT (backfilled / arrival date) without downloading every snapshot
+meta = []
+for n in idx:
+    s = json.load(open(os.path.join(d, n + ".json")))
+    meta.append({"gw": s["gw"], "updated": s["updated"], "backfilled": bool(s.get("backfilled"))})
+json.dump({"season": season, "snapshots": idx, "meta": meta}, open(os.path.join(d, "index.json"), "w"))
+
+# Per-match rows for the formula engine (match conditions: home/away, opponent, result, margin, started).
+# One row per player per match he played in (minutes > 0), from /element-summary/<id>/ (one call per player).
+# Price and ownership are kept per matchweek for every player so tests use only what was known at the time.
+MCOLS = [("minutes","minutes"),("starts","starts"),("total_points","points"),("goals_scored","goals"),("assists","assists"),
+ ("expected_goals","xg"),("expected_assists","xa"),("expected_goals_conceded","xgc"),("goals_conceded","goals_conceded"),
+ ("clean_sheets","clean_sheets"),("saves","saves"),("tackles","tackles"),("clearances_blocks_interceptions","cbi"),
+ ("recoveries","recoveries"),("defensive_contribution","defcon"),("bonus","bonus"),("bps","bps"),("influence","influence"),
+ ("creativity","creativity"),("threat","threat"),("ict_index","ict"),("yellow_cards","yellow_cards"),("red_cards","red_cards"),
+ ("own_goals","own_goals"),("penalties_missed","pens_missed"),("penalties_saved","pens_saved")]
+num = lambda v: round(float(v or 0), 2) if isinstance(v, str) else (v or 0)
+pids = [p["id"] for p in out]
+with ThreadPoolExecutor(6) as ex:
+    hist = dict(zip(pids, ex.map(lambda i: get(f"element-summary/{i}/")["history"], pids)))
+rows, price, own, total = [], {}, {}, boot.get("total_players") or 1
+for pid, h in hist.items():
+    pv, ov = [None] * last_gw, [None] * last_gw
+    for r in h:
+        gw = r["round"]
+        if gw > last_gw: continue
+        pv[gw - 1] = r["value"] / 10; ov[gw - 1] = round(100 * r["selected"] / total, 2)
+        if r["minutes"] > 0:
+            rows.append([pid, gw, r["fixture"], 1 if r["was_home"] else 0] + [num(r[k]) for k, _ in MCOLS])
+    for i in range(1, last_gw):  # blank matchweeks keep the last known value
+        if pv[i] is None: pv[i], ov[i] = pv[i - 1], ov[i - 1]
+    price[pid], own[pid] = pv, ov
+rows.sort(key=lambda r: (r[1], r[0], r[2]))
+fxs = [[f["id"], f["event"], tm[f["team_h"]]["s"], tm[f["team_a"]]["s"], f["team_h_score"], f["team_a_score"]]
+       for f in sorted(fixes, key=lambda f: (f["event"], f["id"])) if f["finished"] and f["event"] <= last_gw]
+os.makedirs("matches", exist_ok=True)
+json.dump({"season": season, "gw": last_gw, "updated": doc["updated"], "source": "Official Fantasy Premier League API",
+           "fcols": ["fixture", "gw", "home", "away", "home_score", "away_score"], "fixtures": fxs,
+           "cols": ["id", "gw", "fixture", "was_home"] + [n for _, n in MCOLS], "rows": rows, "price": price, "own": own},
+          open(os.path.join("matches", season + ".json"), "w"), separators=(",", ":"))
+print(len(rows), "match rows,", len(fxs), "fixtures")

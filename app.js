@@ -128,7 +128,7 @@ function setScreen(name) { S.screen = name; render(); window.scrollTo(0,0); }
 
 function render() {
   clearInterval(S.tick);
-  ({ home:renderHome, pair:renderPair, flip:renderFlip, lock:renderLock, receipt:renderReceipt, takes:renderTakes, hot:renderHot, duels:renderDuels, player:renderPlayer })[S.screen]();
+  ({ home:renderHome, pair:renderPair, flip:renderFlip, lock:renderLock, receipt:renderReceipt, takes:renderTakes, hot:renderHot, duels:renderDuels, player:renderPlayer, metrics:renderMetrics, metric:renderMetric })[S.screen]();
 }
 
 function kitStyle(c) { return `background-color:${c};`; }
@@ -603,7 +603,8 @@ function renderHome() {
   const settle = door('settle', 'SETTLE A DEBATE', `${esc(ha.n)} or ${esc(hb.n)}?`, returning ? 'sm' : 'lead');
   const hot = door('hot', 'HOT TAKES', Cloud.on ? 'Fresh locked takes. Counter them or remix them.' : 'Needs the server, which isn’t set up yet.');
   const mine = door('takes', 'MY TAKES', [nl && `${nl} locked`, nd && `${nd} draft${nd > 1 ? 's' : ''}`].filter(Boolean).join(' · ') || 'Drafts, locked and archived', returning ? 'lead' : '');
-  const doors = returning ? [mine, settle, hot, '<div id="duelslot"></div>'] : [settle, hot, '<div id="duelslot"></div>', mine];
+  const lab = door('metrics', 'THE METRIC LAB', 'Invent a stat. The season tests it. See if yours beats xG+xA.', returning ? 'sm' : '');
+  const doors = returning ? [mine, lab, settle, hot, '<div id="duelslot"></div>'] : [settle, lab, hot, '<div id="duelslot"></div>', mine];
   $app.innerHTML = `
   <div class="screen" id="homev">
     <div class="hh"><span class="d brand">STATLAB FC</span><span class="mw d">MW${mwNow()}</span></div>
@@ -812,6 +813,116 @@ async function renderPlayer() {
   bindRows(box);
 }
 
+// ---------- METRICS (SPEC §3-5): list of metrics, Try your own, and the Metric page with its five tests ----------
+let MDB = null;
+function loadMetricData() {
+  return MDB ||= (async () => {
+    const [m, idx] = await Promise.all([fetch(`matches/${DATA.season}.json`, { cache:'no-cache' }).then(r => r.json()), fetch(`snapshots/${DATA.season}/index.json`, { cache:'no-cache' }).then(r => r.json())]);
+    return { db: Metric.prep(m, DATA), meta: idx.meta || [] };
+  })().catch(e => { MDB = null; throw e; });
+}
+const RUNS = new Map();
+async function runMetric(mt) {
+  const key = JSON.stringify([mt.formula, mt.pos, mt.target, mt.thr, mt.published]);
+  if (!RUNS.has(key)) { const { db, meta } = await loadMetricData(); RUNS.set(key, Metric.run(db, mt, meta)); }
+  return RUNS.get(key);
+}
+const pct = x => x == null ? '–' : Math.round(x * 100) + '%';
+const posText = ps => !ps || ps.length === 4 ? 'ALL' : ps.map(p => Metric.POS[p]).join('+');
+const isShare = mt => /^\s*share\s*\(/i.test(mt.formula);
+const fmtV = (v, mt) => isShare(mt) ? Math.round(v * 100) + '%' : Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : Math.abs(v) >= 1 ? v.toFixed(2) : v.toFixed(3);
+const metricHash = mt => mt.house ? '#m=' + mt.id : '#f=' + b64e({ n:mt.name, c:mt.claim, f:mt.formula, p:mt.pos, t:mt.target, fk:mt.forkOf || null });
+function recordOf(r) { return r.live.batches ? { rec:r.live, live:true } : { rec:r.hindsight, live:false }; }
+const stampH = (t, c) => `<span class="stamp" style="color:${c}">${t}</span>`;
+
+function renderMetrics() {
+  const draft = S.mdraft || { name:'', claim:'', formula:'per90(tackles + recoveries) where away', pos:[2, 3], target:'pts90' };
+  $app.innerHTML = `<div class="screen" id="mxl">${topbar('METRICS')}
+    <p class="sub2" style="margin:4px 22px 0">Invent a stat. The season tests it. Every metric is graded on what happens <b>after</b> it was made, next to plain xG+xA.</p>
+    <div class="tlist" id="mxrows">${Metric.HOUSE.map(m => `<a class="trow mxrow" href="#m=${m.id}"><b class="d">${esc(m.name)}</b><span>${esc(m.claim)}</span><code>${esc(m.formula)}</code><span class="mxv" data-v="${m.id}">Checking the record…</span></a>`).join('')}</div>
+    <section class="mxtry" aria-labelledby="tryh"><h2 class="d" id="tryh">TRY YOUR OWN</h2>
+      <label>Name<input id="tn" maxlength="40" value="${esc(draft.name)}" placeholder="Road Warrior"></label>
+      <label>Claim, one line<input id="tc" maxlength="120" value="${esc(draft.claim)}" placeholder="What does it measure?"></label>
+      <label>Formula<textarea id="tf" rows="3" maxlength="400" spellcheck="false" autocapitalize="off">${esc(draft.formula)}</textarea></label>
+      <div id="tok" class="mxok" aria-live="polite"></div>
+      <fieldset class="mxpos"><legend>Positions</legend>${[1, 2, 3, 4].map(p => `<label><input type="checkbox" value="${p}" ${draft.pos.includes(p) ? 'checked' : ''}> ${Metric.POS[p]}</label>`).join('')}</fieldset>
+      <label>Judged on<select id="tt">${Object.entries(Metric.TARGETS).map(([k, t]) => `<option value="${k}" ${k === draft.target ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}</select></label>
+      <button class="pill white d" id="tgo" style="font-size:26px">SEE ITS PAGE</button>
+      <details class="mxhelp"><summary>What can a formula use?</summary>
+        <p><b>Stats</b> (totals over his matches): ${Object.keys(Formula.STATS).join(', ')}, xgi, ga. <b>Inputs</b>: price, ownership.</p>
+        <p><b>Rates</b>: per90(x), per_start(x), per_match(x), per_million(x). <b>Maths</b>: + − × ÷, max(a, b), min(a, b), abs(x).</p>
+        <p><b>Only some matches</b>: <code>… where away</code>, home, started, sub, win, draw, loss, <code>result = loss</code>, <code>vs top_half</code>, <code>vs ARS</code>, <code>margin &lt;= 1</code>, <code>team_scored = 0</code>, joined with and / or / not.</p>
+        <p><b>How often</b>: <code>share(matches where goals + assists &gt;= 1)</code>. <b>Form</b>: <code>last(5, per90(points))</code>.</p>
+        <p>FPL data has the final score only: nothing inside the match, and no passes, shots or dribbles.</p></details>
+    </section></div>`;
+  document.getElementById('tback').onclick = backHome;
+  const f = document.getElementById('tf'), okEl = document.getElementById('tok'), go = document.getElementById('tgo');
+  const read = () => ({ name: document.getElementById('tn').value.trim() || 'Untitled metric', claim: document.getElementById('tc').value.trim(), formula: f.value.trim(),
+    pos: [...document.querySelectorAll('.mxpos input:checked')].map(x => +x.value), target: document.getElementById('tt').value, forkOf: draft.forkOf || null });
+  const check = () => { const c = Formula.check(f.value); okEl.className = 'mxok ' + (c.ok ? 'good' : 'bad'); okEl.textContent = c.ok ? c.text : c.error; go.disabled = !c.ok; S.mdraft = { ...draft, ...read() }; };
+  f.oninput = check; document.getElementById('mxl').addEventListener('change', check); check();
+  go.onclick = () => { const mt = read(); if (!mt.pos.length) mt.pos = [1, 2, 3, 4]; S.mdraft = mt; location.hash = metricHash(mt); };
+  // verdicts, one metric at a time so the page stays responsive
+  (async () => { for (const m of Metric.HOUSE) { await new Promise(r => setTimeout(r, 0)); if (S.screen !== 'metrics') return;
+    const el = document.querySelector(`[data-v="${m.id}"]`); try { const r = await runMetric(m), { rec, live } = recordOf(r);
+      el.textContent = rec.tooEarly ? 'Too early' : `${rec.verdict}: ${rec.hits} of ${rec.graded} came good vs ${rec.bhits} of ${rec.bgraded}${live ? '' : ' · HINDSIGHT'}`; } catch { el.textContent = 'Record unavailable'; } } })();
+}
+
+async function renderMetric() {
+  const mt = S.metric; if (!mt) { backHome(); return; }
+  const pub = mt.published;
+  $app.innerHTML = `<div class="screen mx">
+    <div class="mxbar"><button class="tback" id="tback">← METRICS</button><button class="mxshare" id="mshare">SHARE</button></div>
+    <div class="mxid">
+      <div class="mxstamps">${pub ? stampH('Published MW' + pub.gw, 'var(--lime)') : stampH('Draft · not published', 'var(--mute)')}${stampH('v' + (mt.version || 1), 'var(--mute)')}<span id="twinst"></span></div>
+      <h1 class="d mxname">${esc(mt.name)}</h1>
+      ${mt.claim ? `<p class="mxclaim">“${esc(mt.claim)}”</p>` : ''}
+      <div class="mxby">by @${esc(mt.by || 'you')}${mt.forkOf ? ` · fork of ${esc(mt.forkOf)}` : ''}</div>
+      <div class="mxbtns"><button class="mxfork" id="mfork">FORK</button></div>
+    </div>
+    <div id="mxbody"><p class="sub2" style="margin:24px 20px">Running the five tests on ${DATA.gw} Matchweeks of real data…</p></div></div>`;
+  document.getElementById('tback').onclick = () => { history.replaceState(null, '', location.pathname); setScreen('metrics'); };
+  document.getElementById('mfork').onclick = () => { S.mdraft = { name: mt.name + ' (fork)', claim: mt.claim, formula: mt.formula, pos: mt.pos || [1, 2, 3, 4], target: mt.target, forkOf: '@' + (mt.by || 'you') + ' / ' + mt.name }; history.replaceState(null, '', location.pathname); setScreen('metrics'); setTimeout(() => document.getElementById('tf')?.focus(), 50); };
+  document.getElementById('mshare').onclick = async () => { const url = location.origin + location.pathname + metricHash(mt);
+    try { if (navigator.share) await navigator.share({ title: mt.name, text: mt.claim, url }); else { await navigator.clipboard.writeText(url); toast('Link copied.'); } } catch {} };
+  let r; try { r = await runMetric(mt); } catch (e) { document.getElementById('mxbody').innerHTML = `<p class="sub2" style="margin:24px 20px">Couldn’t run the tests: ${esc(e.message || 'the match data didn’t load')}. Try again in a minute.</p>`; return; }
+  if (S.screen !== 'metric' || S.metric !== mt) return;
+  const { rec, live } = recordOf(r), o = r.original, st = r.stable, sn = r.sane;
+  if (o.twin) document.getElementById('twinst').innerHTML = stampH('Twin', '#FFB347');
+  const hEnd = r.gw - r.window, run = r.running;
+  const bar = (lab, v, c) => `<div class="mxbarrow"><span style="color:${c}">${lab}</span><div class="mxtrack"><div style="width:${Math.round((v || 0) * 100)}%;background:${c}"></div></div><b style="color:${c}">${pct(v)}</b></div>`;
+  const pick = rec.tooEarly ? 'Too early' : rec.diff > 0.02 ? 'Pass' : rec.diff < -0.02 ? 'Fail' : 'Level';
+  const finds = rec.fpicks === 0 ? ['None', 'No hidden picks', 'var(--mute)'] : rec.findsTooEarly ? ['Too early', `${rec.fhits} of ${rec.fgraded} paid off`, 'var(--mute)'] : rec.fhits / rec.fgraded >= .5 ? ['Scout', `${rec.fhits} of ${rec.fgraded} paid off`, 'var(--lime)'] : ['Missed', `${rec.fhits} of ${rec.fgraded} paid off`, '#FFB347'];
+  const stCol = st.label === 'Real' ? 'var(--lime)' : st.label === 'Noise' ? '#FFB347' : 'var(--mute)';
+  const row = (name, main, sub, stamp, last) => `<div class="mxrow2${last ? ' end' : ''}"><div class="d mxtn">${name}</div><div>${main}<div class="mxsub">${sub}</div></div>${stamp}</div>`;
+  const P = n => BYID.get(n);
+  document.getElementById('mxbody').innerHTML = `
+    <section class="mxverdict">
+      <div class="mxlbl">${live ? `The record · ${rec.batches} graded Matchweek${rec.batches === 1 ? '' : 's'} since publish` : `Backtest · Top 10s from MW1–MW${hEnd}`}</div>
+      <div class="d mxbig" style="color:${rec.tooEarly ? 'var(--mute)' : rec.diff < -0.02 ? '#FFB347' : 'var(--lime)'}">${rec.verdict}</div>
+      ${rec.tooEarly ? `<div>Under 3 graded Matchweeks or 8 graded picks. ${rec.hits} of ${rec.graded} so far.</div>` : `<div class="mxline">${pct(rec.rate)} of its picks came good. xGI: ${pct(rec.brate)}.</div>
+      ${bar('This metric', rec.rate, 'var(--lime)')}${bar('xGI (base)', rec.brate, 'var(--sky)')}
+      <div class="mxsmall">${rec.hits} of ${rec.graded} picks did better than a typical player in their position over the <b>next 4 Matchweeks</b>. xGI: ${rec.bhits} of ${rec.bgraded}. Judged on ${esc(r.targetShort)}${pub ? ', locked at publish' : ''}.</div>`}
+      ${live ? '' : `<div class="mxnote">${stampH('Hindsight', 'var(--mute)')} ${pub ? `Made after these matches were played, so none of this counts. Its real record starts with the Top 10 frozen at MW${pub.gw}.` : 'Not published, so none of this counts. Shown to help you tune it.'}</div>`}
+      ${run.picks ? `<div class="mxnote">${stampH('Running', 'var(--glow)')} ${run.picks} more picks, last ones graded after MW${run.lastGw}${pub && !live && run.firstLive !== run.lastGw ? `. First counted grade after MW${run.firstLive}` : ''}.</div>` : ''}
+    </section>
+    <section class="mxsec"><div class="mxhead"><h2 class="d">Top 10 now</h2><span class="mxlbl">MW${r.gw} · ${posText(r.scope.pos)} · ${r.scope.thr}+ min</span></div>
+      <div class="mxtr hd"><span>#</span><span>Player</span><span>Club</span><span>Score</span></div>
+      ${r.top10.map(p => `<div class="mxtr"><span>${p.rank}</span><span><a class="pl" href="#p=${p.id}">${esc(P(p.id)?.n || '#' + p.id)}</a>${p.hidden ? ` <span class="stamp mini">Hidden ${p.own.toFixed(1)}%</span>` : ''}</span><span>${esc(p.team)}</span><b>${fmtV(p.v, mt)}</b></div>`).join('')}
+      <p class="mxsub">Score is the formula’s output. ${r.eligible} players qualify. Hidden = under 5% owned and outside xGI’s Top 30.</p></section>
+    <section class="mxsec"><h2 class="d">Five tests</h2><div class="mxlbl">Each one next to xGI, same target${live ? '' : ' · Predicts and Finds are hindsight'}</div>
+      ${row('Predicts', rec.tooEarly ? 'Too early' : `<b>${pct(rec.rate)}</b> vs ${pct(rec.brate)}`, `Top 10 each Matchweek: better than a typical player over the next 4? ${rec.graded} picks graded.`, stampH(pick, pick === 'Pass' ? 'var(--lime)' : pick === 'Fail' ? '#FFB347' : 'var(--mute)'))}
+      ${row('Stable', `<b>${st.text}</b>`, st.r == null ? 'Needs two full 4-Matchweek blocks.' : `Consistency ${st.r.toFixed(2)} out of 1. xGI: ${st.base == null ? '–' : st.base.toFixed(2)}${st.base != null ? st.base > st.r + .05 ? ', steadier' : st.base < st.r - .05 ? ', less steady' : ', about the same' : ''}.`, stampH(st.label, stCol))}
+      ${row('Finds', `<b>${finds[1]}</b>`, 'Hidden picks: Top 10 here, outside xGI’s Top 30, under 5% owned at the time.', stampH(finds[0], finds[2]))}
+      ${row('Original?', o.tooEarly ? 'Too few players yet' : o.twin ? `<b style="color:#FFB347">${o.sim}% twin</b> of ${esc(o.name)}` : `<b>${o.sim}% similar</b> to ${esc(o.name || '–')}`, o.twin ? 'Mostly an existing stat. Can’t top the Original board.' : `Closest of ${Metric.PANEL.length} panel stats${o.negative ? ' (in reverse)' : ''}. Twin starts at 90%.`, stampH(o.twin ? 'Twin' : 'New', o.twin ? '#FFB347' : 'var(--lime)'))}
+      ${row('Sane?', `<b>${sn.ok ? 'Looks like football' : 'Suspicious'}</b>`, esc(sn.text), stampH(sn.ok ? 'OK' : 'Suspicious', sn.ok ? 'var(--lime)' : '#FFB347'), true)}
+    </section>
+    <section class="mxsec"><h2 class="d">The formula</h2><pre class="mxcode">${esc(mt.formula)}</pre><p class="mxeng">${esc(Formula.check(mt.formula).text)}</p>
+      <p class="mxsub">Positions: ${posText(r.scope.pos)} · ${r.scope.thr}+ minutes (less early in the season) · Judged on ${esc(r.targetLabel)}.<br>Data: FPL. ${pub ? `Published MW${pub.gw} (${fmtDate(pub.date)}), can’t be edited. A change makes v2.` : 'Draft: change it any time with Fork.'}</p></section>
+    <section class="mxsec" style="padding-bottom:40px"><h2 class="d" style="font-size:24px">How it’s graded</h2>
+      <p class="mxsmall">Every Matchweek the Top 10 is frozen. Each pick then has <b>4 Matchweeks</b> to beat the median player at his position (90+ minutes needed to be graded). xGI goes through the same test. Only weeks that arrive after publishing count; anything earlier is HINDSIGHT. Under 3 graded weeks or 8 graded picks shows Too early.</p></section>`;
+}
+
 // ---------- boot ----------
 const snapCache = {};
 function loadSnaps(season) {
@@ -848,9 +959,17 @@ async function route() {
   }
   const m = location.hash.match(/^#r=(.+)$/);
   if (m) { try { S.receipt = b64d(m[1]); setScreen('receipt'); return; } catch { toast("That Receipt link is mangled. Even Route One football doesn't do that."); } }
+  const mm = location.hash.match(/^#m=([a-z0-9-]+)$/);
+  if (mm) { const h = Metric.HOUSE.find(x => x.id === mm[1]); if (h) { S.metric = h; setScreen('metric'); return; } toast("Can't find that metric."); }
+  const fm = location.hash.match(/^#f=(.+)$/);
+  if (fm) { try { const o = b64d(fm[1]); if (typeof o.f !== 'string' || !Formula.check(o.f).ok) throw 0;
+      const pos = Array.isArray(o.p) ? o.p.filter(x => [1, 2, 3, 4].includes(x)) : [1, 2, 3, 4];
+      S.metric = { name: String(o.n || 'Untitled metric').slice(0, 40), claim: String(o.c || '').slice(0, 120), formula: o.f, pos: pos.length ? pos : [1, 2, 3, 4], target: Metric.TARGETS[o.t] ? o.t : 'pts90', thr: 450, forkOf: o.fk ? String(o.fk).slice(0, 80) : null, by: 'you' };
+      setScreen('metric'); return; } catch { toast("That metric link is mangled."); } }
+  if (location.hash === '#metrics') { setScreen('metrics'); return; }
   const pm = location.hash.match(/^#p=(\d+)$/);
   if (pm && BYID.get(+pm[1])) { S.pid = +pm[1]; S.backTo = S.backTo || 'home'; setScreen('player'); return; }
-  if (S.screen === 'receipt' || S.screen === 'player') { S.receipt = null; S.screen = 'home'; }
+  if (['receipt', 'player', 'metric'].includes(S.screen)) { S.receipt = null; S.screen = 'home'; }
   render();
 }
 async function boot() {
