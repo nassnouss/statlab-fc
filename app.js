@@ -441,9 +441,13 @@ async function replayView(rc) {
     const dir = `snapshots/${rc.season}/`, idx = await (await fetch(dir + 'index.json', { cache:'no-cache' })).json();
     const snaps = (await Promise.all(idx.snapshots.map(n => fetch(dir + n + '.json').then(r => r.json())))).sort((a,b) => a.gw - b.gw);
     const rows = Grade.replay(DIALS, rc, snaps);
-    el.innerHTML = `<div class="rpbox"><div class="stampv rpstamp d">HINDSIGHT · NOT COUNTED</div>
-      <p class="rpn">Your formula, re-run as if locked in at each past week. You could already see this data, so none of it counts toward your record and nothing here is ranked.</p>
-      ${rows.length ? rows.map(r => `<div class="row rprow"><b>GW${r.lockGw}→${r.endGw}</b><span>Oracle ${r.oracleText}</span><span style="color:var(--mute)">plain G+A ${r.baselineText}</span></div>`).join('') : '<p class="rpn">Too early. Not enough backfilled weeks for a fair replay.</p>'}</div>`;
+    el.innerHTML = `<div class="rpbox"><div class="rpstamp d">HINDSIGHT · NOT COUNTED</div>
+      <details class="rpwhy" open><summary>What is this?</summary>
+        <p>We re-ran your formula as if you had locked it in at an earlier week, then checked how its Top 10 did over the next few weeks.</p>
+        <p><b>Your formula</b> = how many of your Top 10 beat the median player. <b>Plain G+A</b> = the same test for a simple goals + assists list. Higher is better.</p>
+        <p>You could already see this data, so it is for fun. It never counts toward your record and is never ranked.</p></details>
+      ${rows.length ? `<div class="rpt"><div class="rph"><span>Locked at → checked at</span><span>Your formula</span><span>Plain G+A</span></div>${rows.map(r => `<div class="rpr"><span>GW${r.lockGw} → GW${r.endGw}</span><span class="${r.beats > 0 ? 'win' : ''}">${r.oracleText}</span><span>${r.baselineText}</span></div>`).join('')}</div>
+      <p class="rpn">Lime = your formula beat plain G+A that week. "6 of 10" means 6 of 10 picks beat the median.</p>` : '<p class="rpn">Too early. Not enough backfilled weeks for a fair replay.</p>'}</div>`;
   } catch { el.innerHTML = '<p class="rpn">Could not load the past weeks. Try again.</p>'; }
 }
 
