@@ -47,11 +47,11 @@ async function claim(h) {
   if (error) { if (error.code === '23505') return 'taken'; throw error; }
   myHandle = h; return 'ok';
 }
-const toReceipt = row => ({ ...row.receipt, by: row.handle, at: row.created_at, sid: row.id });
+const toReceipt = row => ({ ...row.receipt, by: row.handle, at: row.created_at, sid: row.id, ...(row.counter_of ? { counterOf: row.counter_of } : {}) });
 async function save(rc) {
   await account();
-  const { by, at, sid, ...receipt } = rc;
-  const { data, error } = await sb.from('takes').insert({ receipt }).select().single();
+  const { by, at, sid, counterOf, ...receipt } = rc;
+  const { data, error } = await sb.from('takes').insert({ receipt, ...(counterOf ? { counter_of: counterOf } : {}) }).select().single();
   if (error) throw error;
   return toReceipt(data);
 }
@@ -69,5 +69,12 @@ async function mine() {
   if (error) throw error;
   return data.map(toReceipt);
 }
-window.Cloud = { on, handle, claim, save, get, mine };
+// Rivals that countered this take, oldest first.
+async function counters(sid) {
+  await client();
+  const { data, error } = await sb.from('takes').select().eq('counter_of', sid).order('created_at').limit(20);
+  if (error) throw error;
+  return data.map(toReceipt);
+}
+window.Cloud = { on, handle, claim, save, get, mine, counters };
 })();

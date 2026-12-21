@@ -281,6 +281,7 @@ function openPicker(which) {
 }
 
 // ---------- lock ----------
+const lockOutcome = w => S.counter ? S.counter.outcome : Grade.suggestOutcome(w);  // a duel is graded exactly like the take it answers
 function renderLock() {
   const cred = credibility(S.w, S.thr);
   const claim = claimOf(S.w);
@@ -293,7 +294,7 @@ function renderLock() {
       <label class="namel">NAME YOUR TAKE<input type="text" id="nm" value="${esc(nm)}" maxlength="28" autocomplete="off"></label>
       <div class="chips">
         <span>${esc(claim)}</span><span>${seasonLabel(DATA.season)} · GW${DATA.gw}</span><span>${S.thr} min+</span>
-        <span>Graded on ${OUT_SHORT[Grade.suggestOutcome(S.w)]}, 4 GWs</span><span class="hl">vs ${Grade.BASELINES[Grade.suggestOutcome(S.w)].label.toLowerCase()}</span>
+        <span>Graded on ${OUT_SHORT[lockOutcome(S.w)]}, 4 GWs</span><span class="hl">vs ${Grade.BASELINES[lockOutcome(S.w)].label.toLowerCase()}</span>${S.counter ? `<span class="hl">DUEL vs @${esc(S.counter.by)}</span>` : ''}
         <span class="${cred.ok?'hl':'bad'}" title="${esc(cred.why)}">${cred.ok?'CREDIBLE':'SUSPICIOUS'}</span>
       </div>
       <div style="font-size:12px;color:var(--mute)">${esc(cred.why)}</div>
@@ -347,7 +348,8 @@ async function doLock(handle, localOnly) {
   const w = {}; DIALS.forEach(d => { if (S.w[d.k] > 0) w[d.k] = +S.w[d.k].toFixed(1); });
   const rc = { v:1, name:(S.draftName||nameOf(S.w)).trim() || nameOf(S.w), by:handle, at:new Date().toISOString(),
     season:DATA.season, gw:DATA.gw, upd:DATA.updated, thr:S.thr, w, claim:claimOf(S.w), cred:credibility(S.w,S.thr).ok,
-    cols:[c1,c2], top: top.map(([p,s]) => [p.n, p.t, +s.toFixed(2)]), cmp:[S.a,S.b], outcome:Grade.suggestOutcome(w) };
+    cols:[c1,c2], top: top.map(([p,s]) => [p.n, p.t, +s.toFixed(2)]), cmp:[S.a,S.b], outcome:lockOutcome(w) };
+  if (S.counter) rc.counterOf = S.counter.sid;
   let saved = rc;
   if (Cloud.on && !localOnly) {
     try { saved = await Cloud.save(rc); }
@@ -356,7 +358,7 @@ async function doLock(handle, localOnly) {
   saved.id = hash(JSON.stringify([saved.name, saved.by, saved.at, saved.w]));
   const enc = b64e(saved);
   try { const k = JSON.parse(localStorage.getItem('sl_takes')||'[]'); k.unshift(enc); localStorage.setItem('sl_takes', JSON.stringify(k.slice(0,50))); } catch {}
-  S.draftName = null; S.receipt = saved;
+  S.draftName = null; S.counter = null; S.receipt = saved;
   history.pushState(null, '', linkHash(saved));
   setScreen('receipt');
 }
@@ -370,6 +372,7 @@ const linkHash = rc => rc.sid ? '#t=' + rc.sid : '#r=' + b64e(rc);
 const shareUrl = rc => location.origin + location.pathname + linkHash(rc);
 
 function renderReceipt() {
+  S.counter = null;
   const rc = S.receipt;
   const [c1, c2] = rc.cols;
   const graded = Math.max(0, DATA.gw - rc.gw);
@@ -392,11 +395,12 @@ function renderReceipt() {
         <span style="text-align:right">@${esc(rc.by)}<br><b>${esc(location.host||'statlab.fc')}</b></span></div>
     </article>
     <section class="replay"><button class="d o" id="rpb">REPLAY ON PAST WEEKS</button><div id="rpo"></div></section>
+    <section class="duels" id="duel"></section>
     <div class="center" style="font-size:12px;color:var(--mute)">Saves as 1080×1350. ${rc.sid ? 'Saved for good. The link opens this card anywhere.' : 'The link rebuilds this card anywhere.'}</div>
     <div class="sharegrid"><button class="d" id="wa">WHATSAPP</button><button class="d" id="sh">SHARE</button><button class="d o" id="sv">SAVE</button></div>
-    <div class="links"><button id="counter">Dare a mate to counter it →</button><button id="own">${mine?'Make another take':'Make your own take'}</button>${Cloud.on && mine ? '<button id="mytakes">My takes</button>' : ''}</div>
+    <div class="links"><button id="counter">${rc.sid && mine ? 'Dare a mate to counter it →' : 'Counter it →'}</button><button id="own">${mine?'Make another take':'Make your own take'}</button>${Cloud.on && mine ? '<button id="mytakes">My takes</button>' : ''}</div>
   </div><div class="foot">Stat Sheet: Fantasy Premier League data via vaastav/Fantasy-Premier-League, ${esc(rc.upd)}. Hobby project, not affiliated with the Premier League.</div></div>`;
-  fillRecord(rc);
+  fillRecord(rc); fillDuel(rc);
   document.getElementById('rpb').onclick = () => replayView(rc);
   document.getElementById('wa').onclick = () => window.open('https://wa.me/?text=' + encodeURIComponent(`${rc.name}: ${rc.claim}. #1 is ${rc.top[0][0]}. Locked in ${fmtDate(rc.at)}. Counter it: ${shareUrl(rc)}`), '_blank', 'noopener');
   document.getElementById('sh').onclick = () => shareCard(rc);
@@ -405,22 +409,23 @@ function renderReceipt() {
     S.w = defaults(); DIALS.forEach(d => { if (rc.w[d.k] != null) S.w[d.k] = rc.w[d.k]; }); S.thr = rc.thr;
     const [a,b] = rc.cmp && BYID.get(rc.cmp[0]) && BYID.get(rc.cmp[1]) ? rc.cmp : [S.a,S.b]; S.a=a; S.b=b;
     S.startLeader = score(BYID.get(S.a),S.w) >= score(BYID.get(S.b),S.w) ? 'a' : 'b'; S.flipped=false; S.more=true; S.draftName=null;
-    history.pushState(null,'',location.pathname); setScreen('flip'); toast('Their formula, your dials. Counter away.');
+    S.counter = rc.sid && !mine && Cloud.on ? { sid: rc.sid, by: rc.by, outcome: outOf(rc) } : null;
+    history.pushState(null,'',location.pathname); setScreen('flip'); toast(S.counter ? `Duel with @${rc.by}. Their formula, your dials.` : 'Their formula, your dials. Counter away.');
   };
-  document.getElementById('own').onclick = () => { history.pushState(null,'',location.pathname); S.receipt = null; setScreen('home'); };
+  document.getElementById('own').onclick = () => { S.counter = null; history.pushState(null,'',location.pathname); S.receipt = null; setScreen('home'); };
   document.getElementById('mytakes')?.addEventListener('click', openMine);
 }
 
 async function openMine() {
   const el = document.createElement('div'); el.className = 'sheet';
-  el.innerHTML = `<div class="in" role="dialog" aria-label="My takes"><div class="grab"></div><div class="d gh">MY TAKES</div><div id="mtl" style="color:var(--mute)">Loading…</div></div>`;
+  el.innerHTML = `<div class="in" role="dialog" aria-label="My takes"><div class="grab"></div><div class="d mth">MY TAKES</div><div id="mtl" class="mtl">Loading…</div></div>`;
   document.body.append(el);
   el.onclick = e => { if (e.target === el) el.remove(); };
   const box = el.querySelector('#mtl');
   try {
     const list = await Cloud.mine();
     if (!list.length) { box.textContent = 'Nothing locked in yet on this browser.'; return; }
-    box.innerHTML = list.map(t => `<a class="row" style="display:flex;justify-content:space-between;gap:12px;padding:10px 0;color:inherit;text-decoration:none" href="#t=${esc(t.sid)}"><span>${esc(t.name)}</span><span style="color:var(--mute)">${fmtDate(t.at)}</span></a>`).join('');
+    box.innerHTML = list.map(t => `<a class="mtr" href="#t=${esc(t.sid)}"><b>${esc(t.name)}</b><span>${t.counterOf ? 'Duel · ' : ''}${esc(t.claim)}</span><time>${fmtDate(t.at)}</time></a>`).join('');
     box.querySelectorAll('a').forEach(a => a.addEventListener('click', () => el.remove()));
   } catch { box.textContent = "Couldn't reach the server. Try again in a moment."; }
 }
@@ -514,11 +519,36 @@ async function replayView(rc, pick) {
 }
 
 // ---------- boot ----------
+const snapCache = {};
+function loadSnaps(season) {
+  return snapCache[season] ||= (async () => {
+    const dir = `snapshots/${season}/`, idx = await (await fetch(dir + 'index.json', { cache:'no-cache' })).json();
+    return (await Promise.all(idx.snapshots.map(n => fetch(dir + n + '.json').then(r => r.json())))).sort((a,b) => a.gw - b.gw);
+  })().catch(e => { delete snapCache[season]; throw e; });
+}
+// Duels: a counter is graded exactly like the take it answers (same outcome, same 4-week window, each against its own plain baseline).
+async function fillDuel(rc) {
+  const el = document.getElementById('duel'); if (!el || !rc.sid || !Cloud.on) return;
+  try {
+    const pairs = rc.counterOf ? [[await Cloud.get(rc.counterOf), rc]] : (await Cloud.counters(rc.sid)).map(c => [rc, c]);
+    if (S.receipt !== rc) return;
+    if (!pairs.length || !pairs[0][0]) { el.innerHTML = rc.counterOf ? '' : '<div class="d dh">DUELS</div><p class="dn">No rivals yet. Hit Counter it and take them on.</p>'; return; }
+    const snaps = await loadSnaps(rc.season);
+    const side = t => { const g = Grade.grade(DIALS, t, snaps); const done = g.endGw && !g.tooEarly;
+      return { t, g, done, sc: done && g.beats != null ? g.beats : null, line: g.error ? 'No data' : !g.endGw ? 'Too early' : `${g.oracleText} vs ${g.baselineText}` }; };
+    const cell = (x, win) => `<a class="dside${win ? ' win' : ''}" href="#t=${esc(x.t.sid)}"><b class="d">${esc(x.t.name.toUpperCase())}</b><span>@${esc(x.t.by)}</span><span>#1 ${esc(x.t.top[0][0])}</span><span>${esc(x.line)}</span>${x.g.hindsight && x.done ? '<i>Hindsight, not counted</i>' : ''}</a>`;
+    el.innerHTML = '<div class="d dh">' + (rc.counterOf ? 'DUEL' : 'DUELS') + '</div>' + pairs.slice(0, 5).map(([p, c]) => {
+      const a = side(p), b = side(c), both = a.sc != null && b.sc != null && a.g.counts && b.g.counts;
+      const win = both && a.sc !== b.sc ? (a.sc > b.sc ? 'a' : 'b') : null;
+      const state = !both ? (a.done && b.done ? 'Graded on past weeks, so no winner' : 'Open. Settles when both have 3+ weeks of live data') : win ? `@${esc((win === 'a' ? a : b).t.by)} is ahead` : 'Level';
+      return `<div class="duelc"><div class="dgrid">${cell(a, win === 'a')}<span class="vs d">VS</span>${cell(b, win === 'b')}</div><div class="dst">${state}. Hit rate is shown next to each one's plain baseline.</div></div>`;
+    }).join('');
+  } catch { el.innerHTML = ''; }
+}
 async function fillRecord(rc) {
   const el = document.getElementById('rec'); if (!el || !window.Grade) return;
   try {
-    const dir = `snapshots/${rc.season}/`, idx = await (await fetch(dir + 'index.json', { cache:'no-cache' })).json();
-    const snaps = (await Promise.all(idx.snapshots.map(n => fetch(dir + n + '.json').then(r => r.json())))).sort((a,b) => a.gw - b.gw);
+    const snaps = await loadSnaps(rc.season);
     const r = Grade.grade(DIALS, rc, snaps); if (r.error) return;
     const wk = `${Math.min(r.weeks, 3)} of 3 weeks in`;
     if (!r.endGw) { el.innerHTML = `<b>TRACK RECORD</b><br>Too early · 0 of 3 weeks in<br>vs ${baseName(rc)}`; return; }
