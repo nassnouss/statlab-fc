@@ -1,1 +1,4 @@
 .DS_Store
+
+# Raw Understat downloads (scripts/download_understat.py) - never commit
+understat_data/
