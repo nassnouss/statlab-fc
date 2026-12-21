@@ -931,7 +931,7 @@ async function renderMetric() {
       <p class="mxsub">Positions: ${posText(r.scope.pos)} · ${r.scope.thr}+ minutes (less early in the season) · Judged on ${esc(r.targetLabel)}.<br>Data: FPL. ${pub ? `Published MW${pub.gw} (${fmtDate(pub.shown || pub.date)}), can’t be edited. To change it, fork it.` : 'Draft: change it any time with Fork.'}</p></section>
     <section class="mxsec" id="mxfam"></section>
     <section class="mxsec" style="padding-bottom:40px"><h2 class="d" style="font-size:24px">How it’s graded</h2>
-      <p class="mxsmall">Every Matchweek the Top 10 is frozen. Each pick then has <b>4 Matchweeks</b> to beat the median player at his position (90+ minutes needed to be graded). xGI goes through the same test. Only weeks that arrive after publishing count; anything earlier is HINDSIGHT. Under 3 graded weeks or 8 graded picks shows Too early.</p></section>`;
+      <p class="mxsmall">Every Matchweek the Top 10 is frozen. Each pick then has <b>4 Matchweeks</b> to beat the median player at his position (90+ minutes needed to be graded). xGI goes through the same test, picking as many players from each position as this metric did, so nobody gains from an easier position. Only weeks that arrive after publishing count; anything earlier is HINDSIGHT. Under 3 graded weeks or 8 graded picks shows Too early.</p></section>`;
 }
 
 // ---------- PUBLISHING, LEADERBOARDS, FORKS (SPEC §6) ----------

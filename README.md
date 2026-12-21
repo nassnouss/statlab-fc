@@ -53,7 +53,7 @@ Run `supabase/home.sql` once (after `setup.sql` and `duels.sql`). It adds `take_
   Stats are totals over the player's matches; `per90 / per_start / per_match / per_million` are rates over the same matches;
   `… where away and vs top_half` narrows the matches; `share(matches where goals + assists >= 1)` = how often; `last(5, …)` = form.
 - `metrics.js`: the five tests. Predicts (Top 10 frozen every Matchweek, each pick graded over the next 4 vs the position median,
-  next to plain xG+xA per 90), Stable (rank correlation between 4-week blocks), Finds (hidden picks: outside xGI's Top 30, under 5% owned),
+  next to plain xG+xA per 90, which picks as many players from each position as the metric did), Stable (rank correlation between 4-week blocks), Finds (hidden picks: outside xGI's Top 30, under 5% owned),
   Original? (closest of 6 panel stats; 90%+ = Twin) and Sane? (one-club Top 10, backup keeper at #1, everyone scores the same).
   Eight house metrics are defined there, published MW15 (21 Dec 2026): their counted record starts with picks graded after MW19.
 - Pages: `#metrics` (list + Try your own), `#m=<id>` (a house metric), `#f=<…>` (a draft from Try your own; never counts).
