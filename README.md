@@ -20,4 +20,9 @@ Commit `data.json`. Receipts store their own Top 5, so old links keep working.
 - Receipts live in the URL hash (`#r=...`), no backend. Handle and your takes are saved in localStorage.
 
 ## Not built yet
-Oracle/Scout grading, accounts, Duels, Graveyard, Sandbox CSV, per-GW snapshots (needed for grading).
+Oracle/Scout grading, accounts, Duels, Graveyard, Sandbox CSV.
+
+## Weekly snapshots (for Oracle/Scout grading)
+`scripts/build_data.py` also writes `snapshots/<season>/gwNN.json` (cumulative totals after a fully finished gameweek,
+columns-plus-rows format, never overwritten) and `index.json`. A grading window = later snapshot minus earlier one.
+A GitHub Action (`.github/workflows/weekly-data.yml`) runs it every Monday and commits; you can also run it from the Actions tab.
