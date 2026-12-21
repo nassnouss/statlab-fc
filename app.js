@@ -855,9 +855,9 @@ function renderMetrics() {
       <label>Judged on<select id="tt">${Object.entries(Metric.TARGETS).map(([k, t]) => `<option value="${k}" ${k === draft.target ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}</select></label>
       <button class="pill white d" id="tgo" style="font-size:26px">SEE ITS PAGE</button>
       <details class="mxhelp"><summary>What can a formula use?</summary>
-        <p><b>Stats</b> (totals over his matches): ${Object.keys(Formula.STATS).join(', ')}, xgi, ga. <b>Inputs</b>: price, ownership.</p>
+        <p><b>Stats</b> (totals over his matches): ${Object.keys(Formula.STATS).join(', ')}, xgi, ga. <b>Inputs</b>: price, ownership, price_change, ownership_change (last 4 Matchweeks).</p><p><b>Two sides at once</b>: <code>per90(xgi) where vs bottom_half - per90(xgi) where vs top_half</code>.</p>
         <p><b>Rates</b>: per90(x), per_start(x), per_match(x), per_million(x). <b>Maths</b>: + − × ÷, max(a, b), min(a, b), abs(x).</p>
-        <p><b>Only some matches</b>: <code>… where away</code>, home, started, sub, win, draw, loss, <code>result = loss</code>, <code>vs top_half</code>, <code>vs ARS</code>, <code>margin &lt;= 1</code>, <code>team_scored = 0</code>, joined with and / or / not.</p>
+        <p><b>Only some matches</b>: <code>… where away</code>, home, started, sub, win, draw, loss, <code>result = loss</code>, <code>vs top_half</code> / <code>vs bottom_half</code> (league position going into the match), decisive (scored or assisted in a draw, or in a win by no more than his involvements: a guess from the final score), <code>vs ARS</code>, <code>margin &lt;= 1</code>, <code>team_scored = 0</code>, joined with and / or / not.</p>
         <p><b>How often</b>: <code>share(matches where goals + assists &gt;= 1)</code>. <b>Form</b>: <code>last(5, per90(points))</code>.</p>
         <p>FPL data has the final score only: nothing inside the match, and no passes, shots or dribbles.</p></details>
     </section></div>`;

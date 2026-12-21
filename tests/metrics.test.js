@@ -43,4 +43,10 @@ const at5 = M.scoreAt(db, F.parse('apps'), { pos:null, thr:0 }, 5);
 ok(at5.every(p => p.v <= 6), 'scoring at MW5 never uses later matches');
 const cs = M.run(db, { formula:'per90(tackles)', pos:[3, 4], target:'cs90' }, meta);
 ok(cs.scope.pos.join() === '1,2', 'clean-sheet target narrows scope to GK and DEF');
+// opponent strength uses the table going into that match, never a later one
+const rowsAll = [...db.byPid.values()].flat();
+ok(rowsAll.filter(r => r.gw === 1).every(r => r.opp_rank === null) && rowsAll.filter(r => r.gw > 1).every(r => r.opp_rank >= 1 && r.opp_rank <= 20), 'opponent rank: none at MW1, 1-20 after');
+const r9 = rowsAll.find(r => r.gw === 9); ok(r9.opp_rank === db.rankAt(8).get(r9.opp), 'opponent rank at MW9 = table after MW8');
+const bully = M.run(db, { formula:'per90(xg + xa) where vs bottom_half - per90(xg + xa) where vs top_half', pos:[3, 4], target:'xgi90' }, meta);
+ok(bully.top10.length === 10 && bully.hindsight.graded > 0, `Bully Index runs end to end (${bully.hindsight.verdict}, ${bully.original.sim}% to ${bully.original.name})`);
 console.log(fail ? `\n${fail} FAILED` : '\nall passed'); process.exit(fail ? 1 : 0);

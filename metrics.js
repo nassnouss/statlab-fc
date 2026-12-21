@@ -65,6 +65,7 @@ function prep(M, D) {
     const order = Object.keys(t).sort((x, y) => t[y].pts - t[x].pts || t[y].gd - t[x].gd || t[y].gf - t[x].gf || x.localeCompare(y));
     const m = new Map(order.map((s, i) => [s, i + 1])); tables.set(L, m); return m;
   };
+  for (const rs of byPid.values()) for (const o of rs) o.opp_rank = o.gw > 1 ? rankAt(o.gw - 1).get(o.opp) || null : null;
   const teamGames = (team, L) => { let n = 0; for (const f of fx.values()) if (f.gw <= L && (f.h === team || f.a === team)) n++; return n; };
   return { gw:M.gw, season:M.season, players:D.players, info, byPid, price:M.price, own:M.own, rankAt, teamGames, cache:new Map() };
 }
@@ -80,7 +81,8 @@ function scoreAt(db, ast, scope, L, lo = 0, minMin) {
   for (const p of db.players) {
     if (scope.pos && !scope.pos.includes(p.p)) continue;
     const rows = rowsIn(db, p.id, lo, L); if (sum(rows, 'minutes') < need) continue;
-    const env = { price: asOf(db.price[p.id], L), ownership: asOf(db.own[p.id], L), rankOf };
+    const pr = asOf(db.price[p.id], L), ow = asOf(db.own[p.id], L), L0 = Math.max(1, L - W);
+    const env = { price: pr, ownership: ow, price_change: pr - asOf(db.price[p.id], L0), ownership_change: ow - asOf(db.own[p.id], L0), rankOf };
     out.push({ id:p.id, pos:p.p, team:p.t, min: sum(rows, 'minutes'), v: F.evaluate(ast, rows, env) });
   }
   return out.sort((a, b) => b.v - a.v || b.min - a.min || a.id - b.id);   // ties go to the player with more minutes

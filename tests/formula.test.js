@@ -30,6 +30,14 @@ ok(near(v('-goals + 2 * 3'), 5) && near(v('10 - 2 - 3'), 5) && near(v('12 / 2 / 
 ok(near(v('xgi'), 1.1) && near(v('ga'), 2) && near(v('goals_scored'), 1), 'shorthands and FPL names');
 ok(near(v('ownership'), 3.2) && near(v('price'), 8), 'ownership and price as inputs');
 ok(near(v('2 × 3 − 1 ÷ 1'), 5) && near(v('goals where minutes ≥ 90'), 1), 'phone keyboard symbols');
+ok(near(v('per90(assists) where vs bottom_half - per90(goals) where vs top_half'), 3 - 1), 'two conditioned terms subtract (Bully Index shape)');
+ok(near(v('points where away / points where home'), .5) && near(v('points where home + 1'), 9) && near(v('points where home + points where away * 2'), 16), 'chained where terms keep normal maths order');
+ok(near(v('goals where opponent_top_half'), 1) && near(v('goals where won') , 1) && near(v('assists where lost'), 0), 'friendly aliases: opponent_top_half, won, lost');
+const r2 = [{ ...rows[0], opp_rank:15 }, { ...rows[1], opp_rank:null }];
+ok(near(F.evaluate(F.parse('goals where vs bottom_half'), r2, env), 1) && near(F.evaluate(F.parse('apps where vs top_half or vs bottom_half'), r2, env), 1), 'opponent rank at match time wins over today; MW1 (no table) is in neither half');
+ok(near(v('count(decisive)'), 2), 'decisive: involvement in a draw, or a win by no more than his involvements');
+ok(near(F.evaluate(F.parse('count(decisive)'), [{ goals:1, assists:0, result:'win', margin:2 }, { goals:1, result:'loss', margin:1 }], env), 0), 'decisive: not in a 2-goal win with 1 involvement, never in a loss');
+ok(near(F.evaluate(F.parse('price_change + ownership_change'), rows, { price_change:.2, ownership_change:1.5 }), 1.7), 'price_change and ownership_change inputs');
 for (const bad of ['constructor', '__proto__', 'toString(goals)', 'alert(1)', 'process.exit()', 'goals; 1', '`x`', 'goals[0]', 'this', 'Function("x")'])
   ok(!F.check(bad).ok, 'rejected, never run: ' + bad);
 ok(/passes/.test(F.check('per90(passes)').error), 'explains missing FPL stats in one line');
