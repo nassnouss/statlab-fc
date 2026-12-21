@@ -18,10 +18,13 @@ const STATS = dict({
 const ALIAS = dict({ goals_scored:'goals', expected_goals:'xg', expected_assists:'xa', clearances_blocks_interceptions:'cbi', defensive_contribution:'defcon',
   total_points:'points', matches:'apps', appearances:'apps', ict_index:'ict', expected_goals_conceded:'xgc' });
 const COMBO = dict({ xgi:['xg','xa'], ga:['goals','assists'] });   // shorthand sums
-const SCALARS = dict({ price:'price (£m)', ownership:'ownership (%)' });  // player-level, as known at that Matchweek
+const SCALARS = dict({ price:'price (£m)', ownership:'ownership (%)', price_change:'price change over the last 4 Matchweeks (£m)', ownership_change:'ownership change over the last 4 Matchweeks (points)' });  // player-level, as known at that Matchweek
 const FUNCS = dict({ per90:1, per_start:1, per_match:1, per_million:1, max:2, min:2, abs:1, share:1, count:1, last:2 });
-const CONDWORDS = dict({ home:1, away:1, started:1, sub:1, win:1, draw:1, loss:1 });
-const KEYWORDS = new Set(['where','and','or','not','vs','result','top_half','bottom_half']);
+const CONDWORDS = dict({ home:1, away:1, started:1, sub:1, win:1, draw:1, loss:1, decisive:1 });
+const CONDALIAS = dict({ won:'win', lost:'loss', drew:'draw', bench:'sub' });
+// opponent strength = his league position going into that match (table after the previous Matchweek, no lookahead)
+const HALVES = dict({ top_half:'top_half', bottom_half:'bottom_half', opponent_top_half:'top_half', opponent_bottom_half:'bottom_half', vs_top_half:'top_half', vs_bottom_half:'bottom_half' });
+const KEYWORDS = new Set(['where','and','or','not','vs','result']);
 // things people will try that FPL data can't do: explain in one line (SPEC §4 "what it can't do")
 const NOPE = dict({
   passes:'FPL data has no passes. They unlock with the Extra data layer later.', shots:'FPL data has no shots. Try threat or xg.',
@@ -64,7 +67,16 @@ function parse(src) {
   const deep = f => { if (++depth > MAX_DEPTH) throw new FormulaError('Too deeply nested', peek().pos); try { return f(); } finally { depth--; } };
   const CMP = ['<','<=','>','>=','=','!='];
 
-  function expr() { return deep(() => { let e = sum(); if (isId('where')) { p++; e = { k:'where', e, c: cond() }; } return e; }); }
+  // `where` narrows the matches for everything to its left. After one, more terms can follow, each with its own where:
+  // per90(xgi) where vs bottom_half - per90(xgi) where vs top_half  ==  (per90(xgi) where vs bottom_half) - (per90(xgi) where vs top_half)
+  function expr() { return deep(() => {
+    let e = sum(); if (!isId('where')) return e;
+    p++; e = { k:'where', e, c: cond() };
+    const factorW = () => { let f = unary(); if (isId('where')) { p++; f = { k:'where', e:f, c: cond() }; } return f; };
+    const prodTail = f => { while (isOp('*') || isOp('/')) { const o = next().v; f = { k:'bin', o, a:f, b:factorW() }; } return f; };
+    e = prodTail(e);
+    while (isOp('+') || isOp('-')) { const o = next().v; e = { k:'bin', o, a:e, b:prodTail(factorW()) }; }
+    return e; }); }
   function sum() { let e = prod(); while (isOp('+') || isOp('-')) { const o = next().v; e = { k:'bin', o, a:e, b:prod() }; } return e; }
   function prod() { let e = unary(); while (isOp('*') || isOp('/')) { const o = next().v; e = { k:'bin', o, a:e, b:unary() }; } return e; }
   function unary() { if (isOp('-')) { p++; return deep(() => ({ k:'neg', e:unary() })); } return atom(); }
@@ -89,7 +101,7 @@ function parse(src) {
     if (STATS[n]) return { k:'stat', n };
     if (COMBO[n]) return { k:'combo', n };
     if (SCALARS[n]) return { k:'scalar', n };
-    if (CONDWORDS[n] || KEYWORDS.has(n)) throw new FormulaError(`"${t.raw}" is a condition. Put it after where, like per90(goals) where ${n === 'vs' ? 'vs top_half' : n}`, t.pos);
+    if (CONDWORDS[n] || CONDALIAS[n] || HALVES[n] || KEYWORDS.has(n)) throw new FormulaError(`"${t.raw}" is a condition. Put it after where, like per90(goals) where ${n === 'vs' ? 'vs top_half' : n}`, t.pos);
     if (NOPE[n]) throw new FormulaError(NOPE[n], t.pos);
     throw new FormulaError(`Unknown stat "${t.raw}"`, t.pos);
   }
@@ -103,10 +115,11 @@ function parse(src) {
       try { p++; const c = cond(); expect(')'); if (!(peek().t === 'op' && CMP.includes(peek().v))) return c; } catch (e) { if (!(e instanceof FormulaError)) throw e; }
       p = save;
     }
-    if (t.t === 'id' && CONDWORDS[t.v]) { p++; return { k:'flag', n:t.v }; }
+    if (t.t === 'id' && (CONDWORDS[t.v] || CONDALIAS[t.v])) { p++; return { k:'flag', n: CONDALIAS[t.v] || t.v }; }
+    if (t.t === 'id' && HALVES[t.v]) { p++; return { k:'vs', half: HALVES[t.v] }; }
     if (isId('vs')) {
       p++; const o = next();
-      if (o.t === 'id' && (o.v === 'top_half' || o.v === 'bottom_half')) return { k:'vs', half:o.v };
+      if (o.t === 'id' && HALVES[o.v]) return { k:'vs', half:HALVES[o.v] };
       if (o.t === 'id' && /^[a-z]{3}$/.test(o.v)) return { k:'vs', team:o.v.toUpperCase() };
       throw new FormulaError('After vs put top_half, bottom_half or a club code like ARS', o.pos);
     }
@@ -160,13 +173,18 @@ function test(c, r, env) {
     case 'and': return test(c.a, r, env) && test(c.b, r, env);
     case 'or': return test(c.a, r, env) || test(c.b, r, env);
     case 'not': return !test(c.c, r, env);
-    case 'flag': return c.n === 'home' ? r.home : c.n === 'away' ? !r.home : c.n === 'started' ? r.starts > 0 : c.n === 'sub' ? !(r.starts > 0) : r.result === c.n;
-    case 'vs': { if (c.team) return r.opp === c.team; const k = env.rankOf ? env.rankOf(r.opp) : 10; return c.half === 'top_half' ? k <= 10 : k > 10; }
+    case 'flag': return c.n === 'home' ? r.home : c.n === 'away' ? !r.home : c.n === 'started' ? r.starts > 0 : c.n === 'sub' ? !(r.starts > 0) : c.n === 'decisive' ? isDecisive(r) : r.result === c.n;
+    case 'vs': { if (c.team) return r.opp === c.team; const k = r.opp_rank !== undefined ? r.opp_rank : env.rankOf ? env.rankOf(r.opp) : null;
+      if (k == null) return false;   // MW1: no table yet, so neither half
+      return c.half === 'top_half' ? k <= 10 : k > 10; }
     case 'cmp': { const a = ev(c.a, [r], env), b = ev(c.b, [r], env), e = 1e-9;
       return c.o === '<' ? a < b - e : c.o === '<=' ? a <= b + e : c.o === '>' ? a > b + e : c.o === '>=' ? a >= b - e : c.o === '=' ? Math.abs(a - b) <= e : Math.abs(a - b) > e; }
   }
   return false;
 }
+// Decisive (final score only): he scored or assisted, his team didn't lose, and without his goals + assists the result would have been worse
+// (a draw: any involvement; a win: involvements >= the winning margin). Assists count fully, so it's a generous proxy.
+const isDecisive = r => { const gi = (r.goals || 0) + (r.assists || 0); return gi >= 1 && (r.result === 'draw' || (r.result === 'win' && gi >= r.margin)); };
 const evaluate = (ast, rows, env) => fin(ev(ast, rows, env || {}));
 
 // ---------- plain English (rule-based, no AI) ----------
@@ -179,7 +197,7 @@ function say(n, top) {
     case 'scalar': return SCALARS[n.n];
     case 'neg': return 'minus ' + say(n.e);
     case 'bin': { const w = { '+':'plus', '-':'minus', '*':'times', '/':'divided by' }[n.o]; const s = `${say(n.a)} ${w} ${say(n.b)}`; return top ? s : (n.o === '+' || n.o === '-') && !top ? `(${s})` : s; }
-    case 'where': return `${say(n.e, top)}, only in matches where ${sayc(n.c)}`;
+    case 'where': return top ? `${say(n.e, true)}, only in matches where ${sayc(n.c)}` : `(${say(n.e, true)} in matches where ${sayc(n.c)})`;
     case 'fn': switch (n.n) {
       case 'per90': return `${say(n.args[0], true)} per 90`;
       case 'per_start': return `${say(n.args[0], true)} per start`;
@@ -200,7 +218,7 @@ function sayc(c) {
     case 'and': { const w = x => (x.k === 'or' ? `(${sayc(x)})` : sayc(x)); return `${w(c.a)} and ${w(c.b)}`; }
     case 'or': return `${sayc(c.a)} or ${sayc(c.b)}`;
     case 'not': return c.c.k === 'flag' && ['win','draw','loss'].includes(c.c.n) ? `the result wasn't a ${c.c.n}` : `not (${sayc(c.c)})`;
-    case 'flag': return { home:'he played at home', away:'he played away', started:'he started', sub:'he came off the bench', win:'his team won', draw:'it was a draw', loss:'his team lost' }[c.n];
+    case 'flag': return { home:'he played at home', away:'he played away', started:'he started', sub:'he came off the bench', win:'his team won', draw:'it was a draw', loss:'his team lost', decisive:'his goals or assists could have swung the final score (a guess from the score: FPL has no goal times)' }[c.n];
     case 'vs': return c.team ? `the opponent was ${c.team}` : `the opponent was in the ${c.half === 'top_half' ? 'top' : 'bottom'} half`;
     case 'cmp': return `${say(c.a, true)} ${{ '<':'is under', '<=':'is at most', '>':'is over', '>=':'is at least', '=':'is', '!=':'is not' }[c.o]} ${say(c.b, true)}`;
   }
