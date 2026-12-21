@@ -58,3 +58,9 @@ Run `supabase/home.sql` once (after `setup.sql` and `duels.sql`). It adds `take_
   Eight house metrics are defined there, published MW15 (21 Dec 2026): their counted record starts with picks graded after MW19.
 - Pages: `#metrics` (list + Try your own), `#m=<id>` (a house metric), `#f=<…>` (a draft from Try your own; never counts).
 - Tests: `node tests/formula.test.js && node tests/metrics.test.js && node tests/grading.test.js`.
+
+## Publishing and leaderboards (needs `supabase/publish.sql`, run once after setup, duels and home)
+- Publish a metric from its page under your handle. Name, claim, formula, positions and target are locked; the server stamps the author and time. Published metrics can't be edited or deleted (no update/delete policy, no grants, and a trigger).
+- Fork with credit: a fork points at its parent (`fork_of`, or `fork_house` for a StatLab built-in) and must change something. Re-publishing someone else's exact formula without forking is refused.
+- Only data that arrives on a day after publishing counts toward the record; everything earlier is HINDSIGHT. Leaderboards (`Metric.boards`) rank only counted records that cleared Too early, except Most adopted and Newest.
+- Tests: `node tests/publish.test.js`.

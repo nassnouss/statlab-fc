@@ -182,6 +182,30 @@ function sane(db, now, top10, L) {
     text: why.length ? why.join('. ') + '.' : `${Object.keys(clubs).length} clubs in the Top 10, ${gk ? gk + ' backup keeper' + (gk > 1 ? 's' : '') : 'no backup keepers'}.` };
 }
 
-const api = { prep, run, scoreAt, spearman, isLive, HOUSE, TARGETS, PANEL, POS, BASELINE, CONST:{ W, HIDDEN_OWN, TWIN, DEF_THR, PUB } };
+/* Leaderboards rank metrics, never players (SPEC 6). entries: [{ m, r (result of run()), adopts }].
+   Record boards (Best predictors, Best finders) only take metrics whose LIVE record has cleared "Too early", so HINDSIGHT never ranks anything.
+   Most stable uses the consistency number once it exists. Most adopted and Newest are not record boards, so they list everyone.
+   Twins (>= 90% like a panel stat) are badged by the page and are not ranked as original work. */
+const stamp = e => (e.m.published && (e.m.published.at || e.m.published.date)) || '';
+function boards(entries) {
+  const by = (list, key) => list.slice().sort((a, b) => key(b) - key(a) || stamp(b).localeCompare(stamp(a)) || a.m.name.localeCompare(b.m.name));
+  const liveOk = e => e.r.live.batches > 0 && !e.r.live.tooEarly;
+  return {
+    predict: by(entries.filter(liveOk), e => e.r.live.diff * 1000 + e.r.live.rate),
+    stable: by(entries.filter(e => !e.r.stable.tooEarly), e => e.r.stable.r),
+    finds: by(entries.filter(e => liveOk(e) && !e.r.live.findsTooEarly && e.r.live.fpicks > 0), e => e.r.live.fhits / e.r.live.fgraded * 1000 + e.r.live.fgraded),
+    adopted: by(entries.filter(e => (e.adopts || 0) > 0), e => e.adopts),
+    newest: entries.slice().sort((a, b) => stamp(b).localeCompare(stamp(a)) || a.m.name.localeCompare(b.m.name)),
+  };
+}
+/* "If a fork beats its parent's record, both pages say so": only on the same target, only on live records that cleared Too early. */
+function forkVerdict(child, parent) {
+  if (child.target !== parent.target) return null;
+  const c = child.live, p = parent.live;
+  if (!c.batches || c.tooEarly || !p.batches || p.tooEarly) return null;
+  return c.diff > p.diff + 0.02 ? 'child' : p.diff > c.diff + 0.02 ? 'parent' : 'level';
+}
+
+const api = { boards, forkVerdict, prep, run, scoreAt, spearman, isLive, HOUSE, TARGETS, PANEL, POS, BASELINE, CONST:{ W, HIDDEN_OWN, TWIN, DEF_THR, PUB } };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Metric = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -128,7 +128,7 @@ function setScreen(name) { S.screen = name; render(); window.scrollTo(0,0); }
 
 function render() {
   clearInterval(S.tick);
-  ({ home:renderHome, pair:renderPair, flip:renderFlip, lock:renderLock, receipt:renderReceipt, takes:renderTakes, hot:renderHot, duels:renderDuels, player:renderPlayer, metrics:renderMetrics, metric:renderMetric })[S.screen]();
+  ({ home:renderHome, pair:renderPair, flip:renderFlip, lock:renderLock, receipt:renderReceipt, takes:renderTakes, hot:renderHot, duels:renderDuels, player:renderPlayer, metrics:renderMetrics, metric:renderMetric, author:renderAuthor })[S.screen]();
 }
 
 function kitStyle(c) { return `background-color:${c};`; }
@@ -831,7 +831,9 @@ const pct = x => x == null ? '–' : Math.round(x * 100) + '%';
 const posText = ps => !ps || ps.length === 4 ? 'ALL' : ps.map(p => Metric.POS[p]).join('+');
 const isShare = mt => /^\s*share\s*\(/i.test(mt.formula);
 const fmtV = (v, mt) => isShare(mt) ? Math.round(v * 100) + '%' : Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : Math.abs(v) >= 1 ? v.toFixed(2) : v.toFixed(3);
-const metricHash = mt => mt.house ? '#m=' + mt.id : '#f=' + b64e({ n:mt.name, c:mt.claim, f:mt.formula, p:mt.pos, t:mt.target, fk:mt.forkOf || null });
+const metricHash = mt => mt.house ? '#m=' + mt.id : mt.sid ? '#u=' + mt.sid : '#f=' + b64e({ n:mt.name, c:mt.claim, f:mt.formula, p:mt.pos, t:mt.target, fk:mt.forkOf || null, fi:mt.forkId || null, fh:mt.forkHouse || null });
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, HOUSE_ID = /^[a-z0-9-]{1,30}$/;
+const metricLink = mt => mt.house ? '#m=' + mt.id : '#u=' + mt.sid;
 function recordOf(r) { return r.live.batches ? { rec:r.live, live:true } : { rec:r.hindsight, live:false }; }
 const stampH = (t, c) => `<span class="stamp" style="color:${c}">${t}</span>`;
 
@@ -840,6 +842,10 @@ function renderMetrics() {
   $app.innerHTML = `<div class="screen" id="mxl">${topbar('METRICS')}
     <p class="sub2" style="margin:4px 22px 0">Invent a stat. The season tests it. Every metric is graded on what happens <b>after</b> it was made, next to plain xG+xA.</p>
     <div class="tlist" id="mxrows">${Metric.HOUSE.map(m => `<a class="trow mxrow" href="#m=${m.id}"><b class="d">${esc(m.name)}</b><span>${esc(m.claim)}</span><code>${esc(m.formula)}</code><span class="mxv" data-v="${m.id}">Checking the record…</span></a>`).join('')}</div>
+    <section class="mxbd" aria-labelledby="bdh"><h2 class="d" id="bdh">LEADERBOARDS</h2>
+      <p class="mxsub">Metrics are ranked, never players. The record boards only take metrics whose record counted real data and cleared “Too early”.</p>
+      <div class="mxtabs" role="tablist" id="bdtabs">${BOARDS.map(([k, t]) => `<button role="tab" data-b="${k}" aria-selected="${k === S.board}">${t}</button>`).join('')}</div>
+      <div id="bdbody"><p class="sub2">Loading the published metrics…</p></div></section>
     <section class="mxtry" aria-labelledby="tryh"><h2 class="d" id="tryh">TRY YOUR OWN</h2>
       <label>Name<input id="tn" maxlength="40" value="${esc(draft.name)}" placeholder="Road Warrior"></label>
       <label>Claim, one line<input id="tc" maxlength="120" value="${esc(draft.claim)}" placeholder="What does it measure?"></label>
@@ -858,10 +864,11 @@ function renderMetrics() {
   document.getElementById('tback').onclick = backHome;
   const f = document.getElementById('tf'), okEl = document.getElementById('tok'), go = document.getElementById('tgo');
   const read = () => ({ name: document.getElementById('tn').value.trim() || 'Untitled metric', claim: document.getElementById('tc').value.trim(), formula: f.value.trim(),
-    pos: [...document.querySelectorAll('.mxpos input:checked')].map(x => +x.value), target: document.getElementById('tt').value, forkOf: draft.forkOf || null });
+    pos: [...document.querySelectorAll('.mxpos input:checked')].map(x => +x.value), target: document.getElementById('tt').value, forkOf: draft.forkOf || null, forkId: draft.forkId || null, forkHouse: draft.forkHouse || null });
   const check = () => { const c = Formula.check(f.value); okEl.className = 'mxok ' + (c.ok ? 'good' : 'bad'); okEl.textContent = c.ok ? c.text : c.error; go.disabled = !c.ok; S.mdraft = { ...draft, ...read() }; };
   f.oninput = check; document.getElementById('mxl').addEventListener('change', check); check();
   go.onclick = () => { const mt = read(); if (!mt.pos.length) mt.pos = [1, 2, 3, 4]; S.mdraft = mt; location.hash = metricHash(mt); };
+  fillBoards();
   // verdicts, one metric at a time so the page stays responsive
   (async () => { for (const m of Metric.HOUSE) { await new Promise(r => setTimeout(r, 0)); if (S.screen !== 'metrics') return;
     const el = document.querySelector(`[data-v="${m.id}"]`); try { const r = await runMetric(m), { rec, live } = recordOf(r);
@@ -877,14 +884,17 @@ async function renderMetric() {
       <div class="mxstamps">${pub ? stampH('Published MW' + pub.gw, 'var(--lime)') : stampH('Draft · not published', 'var(--mute)')}${stampH('v' + (mt.version || 1), 'var(--mute)')}<span id="twinst"></span></div>
       <h1 class="d mxname">${esc(mt.name)}</h1>
       ${mt.claim ? `<p class="mxclaim">“${esc(mt.claim)}”</p>` : ''}
-      <div class="mxby">by @${esc(mt.by || 'you')}${mt.forkOf ? ` · fork of ${esc(mt.forkOf)}` : ''}</div>
-      <div class="mxbtns"><button class="mxfork" id="mfork">FORK</button></div>
+      <div class="mxby">by ${mt.sid ? `<a href="#a=${encodeURIComponent(mt.by)}">@${esc(mt.by)}</a>` : `@${esc(mt.by || 'you')}`}<span id="mxfk">${mt.forkOf && !mt.forkId ? ` · fork of ${esc(mt.forkOf)}` : ''}</span></div>
+      <div id="mxfv" class="mxnote"></div>
+      <div class="mxbtns"><button class="mxfork" id="mfork">FORK</button>${mt.sid ? `<button class="mxfork" id="madopt" disabled>ADOPT</button>` : !mt.house ? `<button class="mxpub" id="mpub">PUBLISH THIS METRIC</button>` : ''}</div>
     </div>
     <div id="mxbody"><p class="sub2" style="margin:24px 20px">Running the five tests on ${DATA.gw} Matchweeks of real data…</p></div></div>`;
   document.getElementById('tback').onclick = () => { history.replaceState(null, '', location.pathname); setScreen('metrics'); };
-  document.getElementById('mfork').onclick = () => { S.mdraft = { name: mt.name + ' (fork)', claim: mt.claim, formula: mt.formula, pos: mt.pos || [1, 2, 3, 4], target: mt.target, forkOf: '@' + (mt.by || 'you') + ' / ' + mt.name }; history.replaceState(null, '', location.pathname); setScreen('metrics'); setTimeout(() => document.getElementById('tf')?.focus(), 50); };
+  document.getElementById('mfork').onclick = () => { S.mdraft = { name: (mt.name + ' (fork)').slice(0, 40), claim: mt.claim, formula: mt.formula, pos: mt.pos || [1, 2, 3, 4], target: mt.target, forkOf: '@' + (mt.by || 'you') + ' / ' + mt.name, forkId: mt.sid || null, forkHouse: mt.house ? mt.id : null }; history.replaceState(null, '', location.pathname); setScreen('metrics'); setTimeout(() => document.getElementById('tf')?.focus(), 50); };
   document.getElementById('mshare').onclick = async () => { const url = location.origin + location.pathname + metricHash(mt);
     try { if (navigator.share) await navigator.share({ title: mt.name, text: mt.claim, url }); else { await navigator.clipboard.writeText(url); toast('Link copied.'); } } catch {} };
+  const pubBtn = document.getElementById('mpub'); if (pubBtn) pubBtn.onclick = () => publishFlow(mt);
+  fillMetricExtras(mt);
   let r; try { r = await runMetric(mt); } catch (e) { document.getElementById('mxbody').innerHTML = `<p class="sub2" style="margin:24px 20px">Couldn’t run the tests: ${esc(e.message || 'the match data didn’t load')}. Try again in a minute.</p>`; return; }
   if (S.screen !== 'metric' || S.metric !== mt) return;
   const { rec, live } = recordOf(r), o = r.original, st = r.stable, sn = r.sane;
@@ -918,9 +928,134 @@ async function renderMetric() {
       ${row('Sane?', `<b>${sn.ok ? 'Looks like football' : 'Suspicious'}</b>`, esc(sn.text), stampH(sn.ok ? 'OK' : 'Suspicious', sn.ok ? 'var(--lime)' : '#FFB347'), true)}
     </section>
     <section class="mxsec"><h2 class="d">The formula</h2><pre class="mxcode">${esc(mt.formula)}</pre><p class="mxeng">${esc(Formula.check(mt.formula).text)}</p>
-      <p class="mxsub">Positions: ${posText(r.scope.pos)} · ${r.scope.thr}+ minutes (less early in the season) · Judged on ${esc(r.targetLabel)}.<br>Data: FPL. ${pub ? `Published MW${pub.gw} (${fmtDate(pub.date)}), can’t be edited. A change makes v2.` : 'Draft: change it any time with Fork.'}</p></section>
+      <p class="mxsub">Positions: ${posText(r.scope.pos)} · ${r.scope.thr}+ minutes (less early in the season) · Judged on ${esc(r.targetLabel)}.<br>Data: FPL. ${pub ? `Published MW${pub.gw} (${fmtDate(pub.shown || pub.date)}), can’t be edited. To change it, fork it.` : 'Draft: change it any time with Fork.'}</p></section>
+    <section class="mxsec" id="mxfam"></section>
     <section class="mxsec" style="padding-bottom:40px"><h2 class="d" style="font-size:24px">How it’s graded</h2>
       <p class="mxsmall">Every Matchweek the Top 10 is frozen. Each pick then has <b>4 Matchweeks</b> to beat the median player at his position (90+ minutes needed to be graded). xGI goes through the same test. Only weeks that arrive after publishing count; anything earlier is HINDSIGHT. Under 3 graded weeks or 8 graded picks shows Too early.</p></section>`;
+}
+
+// ---------- PUBLISHING, LEADERBOARDS, FORKS (SPEC §6) ----------
+const BOARDS = [['predict', 'Best predictors'], ['stable', 'Most stable'], ['finds', 'Best finders'], ['adopted', 'Most adopted'], ['newest', 'Newest']];
+S.board = 'predict';
+let ENTRIES = null;   // [{ m, r, adopts }] for the board and author pages
+// Resolve a handle: signed in already, or ask once. Resolves to the handle, or null if cancelled.
+async function needHandle() {
+  let h = null; try { h = await Cloud.handle(); } catch { toast("Couldn't reach the server. Try again in a moment."); return null; }
+  if (h) { localStorage.setItem('sl_handle', h); return h; }
+  return new Promise(done => {
+    const el = document.createElement('div'); el.className = 'sheet';
+    el.innerHTML = `<div class="in" role="dialog" aria-label="Pick a handle"><div class="grab"></div>
+      <p class="sub">Publishing puts your handle on the metric. Pick one. Nobody needs your email.</p>
+      <input type="text" id="hd2" placeholder="yourhandle" maxlength="20" autocomplete="off" autocapitalize="none" aria-label="Handle">
+      <button class="pill lime d" id="hgo2">PICK IT</button>
+      <p style="font-size:11px;margin:10px 0 0;color:#46506a">Your handle is yours for good. Keep using this browser to stay signed in.</p></div>`;
+    document.body.append(el); let busy = false;
+    const go = async () => { if (busy) return; const v = document.getElementById('hd2').value.trim().replace(/^@+/, '').replace(/[^\w.]/g, '').slice(0, 20); if (!v) { toast('A handle, please.'); return; }
+      busy = true; try { if (await Cloud.claim(v) === 'taken') { busy = false; toast(`@${v} is taken. Pick another.`); return; } } catch { busy = false; toast("Couldn't reach the server. Try again in a moment."); return; }
+      localStorage.setItem('sl_handle', v); el.remove(); done(v); };
+    document.getElementById('hgo2').onclick = go; document.getElementById('hd2').onkeydown = e => { if (e.key === 'Enter') go(); };
+    el.onclick = e => { if (e.target === el) { el.remove(); done(null); } };
+    setTimeout(() => document.getElementById('hd2').focus(), 80);
+  });
+}
+async function publishFlow(mt) {
+  if (!Cloud.on) { toast('Publishing needs the server, which isn’t set up yet.'); return; }
+  if (!mt.claim || mt.name === 'Untitled metric') { toast('Give it a name and a one-line claim first.'); return; }
+  if (!Formula.check(mt.formula).ok) { toast('That formula doesn’t run yet.'); return; }
+  const h = await needHandle(); if (!h) return;
+  const { db } = await loadMetricData().catch(() => ({})); if (!db) { toast('The match data didn’t load. Try again.'); return; }
+  const tl = (Metric.TARGETS[mt.target] || {}).short || mt.target;
+  const el = document.createElement('div'); el.className = 'sheet';
+  el.innerHTML = `<div class="in" role="dialog" aria-label="Publish this metric"><div class="grab"></div>
+    <p class="sub"><b>Publish “${esc(mt.name)}” as @${esc(h)}?</b></p>
+    <p class="sub" style="margin-top:6px">The name, claim, formula, positions and what it’s judged on (${esc(tl)}) are locked for good. You can’t edit or delete it. To change it later, fork it.</p>
+    <p class="sub" style="margin-top:6px">Its record starts with the Top 10 frozen at MW${db.gw}. Everything before that stays HINDSIGHT and never counts.</p>
+    <button class="pill lime d" id="pgo">PUBLISH</button><button class="pill white d" id="pno" style="margin-top:8px">NOT YET</button></div>`;
+  document.body.append(el);
+  document.getElementById('pno').onclick = () => el.remove(); el.onclick = e => { if (e.target === el) el.remove(); };
+  document.getElementById('pgo').onclick = async e => { e.target.disabled = true;
+    try { const m = await Cloud.publishMetric({ ...mt, season: DATA.season, gw: db.gw }); el.remove(); ENTRIES = null; S.metric = m; history.replaceState(null, '', '#u=' + m.sid); setScreen('metric'); toast('Published. The season starts testing it now.'); }
+    catch (err) { e.target.disabled = false; const msg = (err && err.message) || ''; toast(/duplicate key/.test(msg) ? 'You already have a metric with that name.' : msg && !/fetch|network/i.test(msg) ? msg : "Couldn't reach the server. Try again in a moment."); } };
+}
+const houseById = id => Metric.HOUSE.find(x => x.id === id);
+// Parent credit, adopt button, forks and "beats its parent" lines. Never blocks the five tests.
+async function fillMetricExtras(mt) {
+  const live = () => S.screen === 'metric' && S.metric === mt;
+  try {
+    if (mt.forkHouse && houseById(mt.forkHouse)) { const h = houseById(mt.forkHouse); document.getElementById('mxfk').innerHTML = ` · fork of <a href="${metricLink(h)}">@statlab / ${esc(h.name)}</a>`; }
+    const parent = mt.forkId ? await Cloud.getMetric(mt.forkId) : null;
+    if (parent && live()) document.getElementById('mxfk').innerHTML = ` · fork of <a href="${metricLink(parent)}">@${esc(parent.by)} / ${esc(parent.name)}</a>`;
+    if (!mt.sid) return;
+    const [counts, mine, forks] = await Promise.all([Cloud.adoptions(), Cloud.adoptedByMe(), Cloud.forksOf(mt.sid)]);
+    if (!live()) return;
+    const b = document.getElementById('madopt'); let n = counts[mt.sid] || 0, on = mine.has(mt.sid), me = await Cloud.me();
+    const paint = () => { b.textContent = (on ? 'ADOPTED' : 'ADOPT') + ` · ${n}`; b.setAttribute('aria-pressed', on); b.disabled = !!me && me === mt.uid; if (b.disabled) b.title = 'It’s yours'; };
+    paint();
+    b.onclick = async () => { b.disabled = true; try { if (on) { await Cloud.unadopt(mt.sid); on = false; n--; } else { await Cloud.adopt(mt.sid); on = true; n++; } } catch { toast("Couldn't save that. Try again in a moment."); } paint(); };
+    // family: parent verdict and forks (each tested, newest family members last)
+    const fam = document.getElementById('mxfam'); if (!fam) return;
+    const mine_r = await runMetric(mt), items = [];
+    if (parent) { const pr = await runMetric(parent), v = Metric.forkVerdict(mine_r, pr);
+      if (v === 'child') document.getElementById('mxfv').innerHTML = `${stampH('Beats its parent', 'var(--lime)')} Its record is ahead of @${esc(parent.by)}’s ${esc(parent.name)}.`;
+      else if (v === 'parent') document.getElementById('mxfv').innerHTML = `${stampH('Trails its parent', '#FFB347')} @${esc(parent.by)}’s ${esc(parent.name)} has the better record.`; }
+    for (const f of forks.slice(0, 8)) { if (!Formula.check(f.formula).ok) continue; const fr = await runMetric(f); if (!live()) return;
+      items.push(`<a class="trow mxrow" href="#u=${f.sid}"><b class="d">${esc(f.name)}</b><span>by @${esc(f.by)}</span><span class="mxv">${esc(recLine(fr))}${Metric.forkVerdict(fr, mine_r) === 'child' ? ' · <b style="color:var(--lime)">beats this one</b>' : Metric.forkVerdict(fr, mine_r) === 'parent' ? ' · trails this one' : ''}</span></a>`); }
+    if (items.length) fam.innerHTML = `<h2 class="d">Forks <small>${forks.length}</small></h2><div class="tlist" style="padding:6px 0 0">${items.join('')}</div>`;
+  } catch {}
+}
+function recLine(r) { const { rec, live } = recordOf(r); return rec.tooEarly ? 'Too early' : `${rec.verdict}: ${rec.hits} of ${rec.graded} vs ${rec.bhits} of ${rec.bgraded}${live ? '' : ' · HINDSIGHT'}`; }
+// Run a list of metrics a few at a time so the page keeps responding. onStep is called after each.
+async function runAll(list, onStep) {
+  const out = [];
+  for (const m of list) { await new Promise(r => setTimeout(r, 0)); if (!Formula.check(m.formula).ok) continue;
+    try { out.push({ m, r: await runMetric(m) }); } catch { continue; } if (onStep) onStep(out.length, list.length); }
+  return out;
+}
+async function loadEntries(extra) {
+  const fans = Cloud.on ? (await Cloud.recentMetrics(60).catch(() => [])).filter(m => m.season === DATA.season) : [];
+  const adopts = Cloud.on ? await Cloud.adoptions().catch(() => ({})) : {};
+  return { fans, adopts, runs: await runAll([...Metric.HOUSE, ...fans, ...(extra || [])], extra && extra.onStep) };
+}
+async function fillBoards() {
+  const box = document.getElementById('bdbody'); if (!box) return;
+  const tabs = document.getElementById('bdtabs');
+  try {
+    if (!ENTRIES) { const { adopts, runs } = await loadEntries();
+      ENTRIES = runs.map(x => ({ ...x, adopts: adopts[x.m.sid] || 0 })); }
+    if (S.screen !== 'metrics') return;
+    const paint = () => {
+      const bd = Metric.boards(ENTRIES), list = bd[S.board], waiting = ENTRIES.filter(e => !e.r.live.batches || e.r.live.tooEarly).length;
+      const firsts = ENTRIES.filter(e => e.m.published).map(e => e.m.published.gw + Metric.CONST.W + 2), first = firsts.length ? Math.min(...firsts) : null;
+      const rec = e => { const l = e.r.live, tw = e.r.original.twin ? ` ${stampH('Twin', '#FFB347')}` : '';
+        if (S.board === 'stable') return `Consistency ${e.r.stable.r.toFixed(2)} · ${esc(e.r.stable.label)}${tw}`;
+        if (S.board === 'finds') return `${l.fhits} of ${l.fgraded} hidden picks paid off${tw}`;
+        if (S.board === 'adopted') return `${e.adopts} adopted${tw}`;
+        if (S.board === 'newest') return `${e.m.published ? 'MW' + e.m.published.gw : ''} · ${esc(recLine(e.r))}${tw}`;
+        return `${esc(l.verdict)}: ${l.hits} of ${l.graded} vs ${l.bhits} of ${l.bgraded} for xGI${tw}`; };
+      const empty = { predict:'Nobody has a counted record yet.', stable:'Not enough Matchweeks yet.', finds:'Nobody has three graded hidden picks yet.', adopted:'Nothing adopted yet. Open a metric and hit Adopt.', newest:'Nothing here yet.' }[S.board];
+      box.innerHTML = (list.length ? `<div class="tlist" style="padding:6px 0 0">${list.map((e, i) => `<a class="trow mxrow" href="${metricLink(e.m)}"><span class="mxbr"><span class="d mxrk">${S.board === 'newest' ? '' : i + 1}</span><b class="d">${esc(e.m.name)}</b></span><span>@${esc(e.m.by)}${e.m.forkId || e.m.forkHouse ? ' · fork' : ''}</span><span class="mxv">${rec(e)}</span></a>`).join('')}</div>`
+        : `<p class="sub2">${empty}${['predict', 'finds'].includes(S.board) && first ? ` The first records can count after MW${first}: a metric needs 3 graded Matchweeks, and only data that arrives after publishing counts.` : ''}</p>`)
+        + (['predict', 'finds'].includes(S.board) && waiting ? `<p class="mxsub">${waiting} metric${waiting === 1 ? ' is' : 's are'} waiting for a counted record. Backtests (HINDSIGHT) never rank.</p>` : '');
+      tabs.querySelectorAll('button').forEach(b => b.setAttribute('aria-selected', b.dataset.b === S.board));
+    };
+    tabs.onclick = e => { const b = e.target.closest('[data-b]'); if (b) { S.board = b.dataset.b; paint(); } };
+    paint();
+  } catch { box.innerHTML = '<p class="sub2">Couldn’t load the leaderboards. Try again in a minute.</p>'; }
+}
+async function renderAuthor() {
+  const h = S.author;
+  $app.innerHTML = `<div class="screen" id="mxl">${topbar('@' + esc(h).toUpperCase(), 'METRICS')}
+    <p class="sub2" style="margin:4px 22px 0">Every metric by @${esc(h)} with its record, not just the best one.</p><div class="tlist" id="auth"><p class="sub2">Loading…</p></div></div>`;
+  document.getElementById('tback').onclick = () => { history.replaceState(null, '', location.pathname); setScreen('metrics'); };
+  const box = document.getElementById('auth');
+  try {
+    if (!Cloud.on) throw 0;
+    const list = (await Cloud.metricsBy(h)).filter(m => m.season === DATA.season);
+    if (!list.length) { box.innerHTML = '<p class="sub2">No published metrics from this handle yet.</p>'; return; }
+    box.innerHTML = list.map(m => `<a class="trow mxrow" href="#u=${m.sid}" id="au${m.sid}"><b class="d">${esc(m.name)}</b><span>${esc(m.claim)}</span><span class="mxv">Checking the record…</span></a>`).join('');
+    for (const m of list) { await new Promise(r => setTimeout(r, 0)); if (S.screen !== 'author') return; const el = document.getElementById('au' + m.sid).querySelector('.mxv');
+      try { el.textContent = Formula.check(m.formula).ok ? recLine(await runMetric(m)) : 'Can’t run'; } catch { el.textContent = 'Record unavailable'; } }
+  } catch { box.innerHTML = '<p class="sub2">Couldn’t reach the server. Try again in a minute.</p>'; }
 }
 
 // ---------- boot ----------
@@ -961,15 +1096,25 @@ async function route() {
   if (m) { try { S.receipt = b64d(m[1]); setScreen('receipt'); return; } catch { toast("That Receipt link is mangled. Even Route One football doesn't do that."); } }
   const mm = location.hash.match(/^#m=([a-z0-9-]+)$/);
   if (mm) { const h = Metric.HOUSE.find(x => x.id === mm[1]); if (h) { S.metric = h; setScreen('metric'); return; } toast("Can't find that metric."); }
+  const um = location.hash.match(/^#u=([0-9a-f-]{36})$/i);
+  if (um) {
+    if (!Cloud.on) toast("Published metrics live on the server, which isn't set up yet.");
+    else { try { const mt = await Cloud.getMetric(um[1]);
+      if (!mt) toast("Can't find that metric.");
+      else if (mt.season !== DATA.season || !Formula.check(mt.formula).ok) toast("This metric can't be run on this season's data.");
+      else { S.metric = mt; setScreen('metric'); return; } } catch { toast("Couldn't reach the server. Try the link again in a moment."); } }
+  }
+  const am = location.hash.match(/^#a=([\w.]{1,20})$/);
+  if (am) { S.author = am[1]; setScreen('author'); return; }
   const fm = location.hash.match(/^#f=(.+)$/);
   if (fm) { try { const o = b64d(fm[1]); if (typeof o.f !== 'string' || !Formula.check(o.f).ok) throw 0;
       const pos = Array.isArray(o.p) ? o.p.filter(x => [1, 2, 3, 4].includes(x)) : [1, 2, 3, 4];
-      S.metric = { name: String(o.n || 'Untitled metric').slice(0, 40), claim: String(o.c || '').slice(0, 120), formula: o.f, pos: pos.length ? pos : [1, 2, 3, 4], target: Metric.TARGETS[o.t] ? o.t : 'pts90', thr: 450, forkOf: o.fk ? String(o.fk).slice(0, 80) : null, by: 'you' };
+      S.metric = { name: String(o.n || 'Untitled metric').slice(0, 40), claim: String(o.c || '').slice(0, 120), formula: o.f, pos: pos.length ? pos : [1, 2, 3, 4], target: Metric.TARGETS[o.t] ? o.t : 'pts90', thr: 450, forkOf: o.fk ? String(o.fk).slice(0, 80) : null, forkId: UUID.test(o.fi || '') ? o.fi : null, forkHouse: HOUSE_ID.test(o.fh || '') ? o.fh : null, by: 'you' };
       setScreen('metric'); return; } catch { toast("That metric link is mangled."); } }
   if (location.hash === '#metrics') { setScreen('metrics'); return; }
   const pm = location.hash.match(/^#p=(\d+)$/);
   if (pm && BYID.get(+pm[1])) { S.pid = +pm[1]; S.backTo = S.backTo || 'home'; setScreen('player'); return; }
-  if (['receipt', 'player', 'metric'].includes(S.screen)) { S.receipt = null; S.screen = 'home'; }
+  if (['receipt', 'player', 'metric', 'author'].includes(S.screen)) { S.receipt = null; S.screen = 'home'; }
   render();
 }
 async function boot() {

@@ -139,5 +139,58 @@ async function isShared(sid) {
   if (error) return false;
   return !!data;
 }
-window.Cloud = { on, handle, claim, save, get, mine, counters, me, recent, duels, about, archivedIds, isArchived, archive, unarchive, undo, markShared, isShared };
+// ---------- Metrics (see supabase/publish.sql): published metrics are insert-only, stamped by the server ----------
+const toMetric = r => ({ id:r.id, sid:r.id, by:r.handle, uid:r.user_id, name:r.name, claim:r.claim, formula:r.formula, pos:r.pos, target:r.target, thr:r.thr,
+  season:r.season, version:1, forkId:r.fork_of || null, forkHouse:r.fork_house || null, at:r.created_at, published:{ gw:r.data_gw, at:r.created_at, date:nextDay(r.created_at), shown:r.created_at.slice(0, 10) } });
+// A snapshot only counts if it arrived on a later calendar day than the publish, so same-day data never counts (SPEC 5, HINDSIGHT).
+function nextDay(iso) { const d = new Date(iso.slice(0, 10) + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); }
+async function publishMetric(m) {
+  await account();
+  const { data, error } = await sb.from('metrics').insert({ name:m.name, claim:m.claim, formula:m.formula, pos:[...m.pos].sort(), target:m.target, thr:m.thr || 450,
+    season:m.season, data_gw:m.gw, ...(m.forkId ? { fork_of:m.forkId } : {}), ...(m.forkHouse ? { fork_house:m.forkHouse } : {}) }).select().single();
+  if (error) throw error;
+  return toMetric(data);
+}
+async function getMetric(id) {
+  await client();
+  const { data, error } = await sb.from('metrics').select().eq('id', id).maybeSingle();
+  if (error) throw error;
+  return data ? toMetric(data) : null;
+}
+async function recentMetrics(n = 60) {
+  await client();
+  const { data, error } = await sb.from('metrics').select().order('created_at', { ascending:false }).limit(n);
+  if (error) throw error;
+  return data.map(toMetric);
+}
+async function metricsBy(handle) {
+  await client();
+  const { data, error } = await sb.from('metrics').select().ilike('handle', handle.replace(/[%_\\]/g, '\\$&')).order('created_at', { ascending:false }).limit(60);
+  if (error) throw error;
+  return data.map(toMetric);
+}
+async function forksOf(id) {
+  await client();
+  const { data, error } = await sb.from('metrics').select().eq('fork_of', id).order('created_at').limit(30);
+  if (error) throw error;
+  return data.map(toMetric);
+}
+// Adoption counts as { metricId: n }, plus whether this browser's account has adopted each of the ids asked about.
+async function adoptions() {
+  await client();
+  const { data, error } = await sb.from('metric_adoptions').select();
+  if (error) throw error;
+  return Object.fromEntries(data.map(r => [r.metric_id, r.n]));
+}
+async function adoptedByMe() {
+  await client();
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return new Set();
+  const { data, error } = await sb.from('metric_adopts').select('metric_id').eq('user_id', session.user.id);
+  if (error) throw error;
+  return new Set(data.map(r => r.metric_id));
+}
+async function adopt(id) { await account(); const { error } = await sb.from('metric_adopts').insert({ metric_id:id }); if (error && error.code !== '23505') throw error; }
+async function unadopt(id) { await account(); const { error } = await sb.from('metric_adopts').delete().eq('metric_id', id); if (error) throw error; }
+window.Cloud = { publishMetric, getMetric, recentMetrics, metricsBy, forksOf, adoptions, adoptedByMe, adopt, unadopt, nextDay, on, handle, claim, save, get, mine, counters, me, recent, duels, about, archivedIds, isArchived, archive, unarchive, undo, markShared, isShared };
 })();
