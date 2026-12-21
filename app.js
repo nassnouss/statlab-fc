@@ -269,7 +269,7 @@ function renderLock() {
       <label class="namel">NAME YOUR TAKE<input type="text" id="nm" value="${esc(nm)}" maxlength="28" autocomplete="off"></label>
       <div class="chips">
         <span>${esc(claim)}</span><span>${seasonLabel(DATA.season)} · GW${DATA.gw}</span><span>${S.thr} min+</span>
-        <span>Graded on G+A per 90, 4 GWs</span><span class="hl">vs plain G+A per 90</span>
+        <span>Graded on ${OUT_SHORT[Grade.suggestOutcome(S.w)]}, 4 GWs</span><span class="hl">vs ${Grade.BASELINES[Grade.suggestOutcome(S.w)].label.toLowerCase()}</span>
         <span class="${cred.ok?'hl':'bad'}" title="${esc(cred.why)}">${cred.ok?'CREDIBLE':'SUSPICIOUS'}</span>
       </div>
       <div style="font-size:12px;color:var(--mute)">${esc(cred.why)}</div>
@@ -316,7 +316,7 @@ function doLock(handle) {
   const w = {}; DIALS.forEach(d => { if (S.w[d.k] > 0) w[d.k] = +S.w[d.k].toFixed(1); });
   const rc = { v:1, name:(S.draftName||nameOf(S.w)).trim() || nameOf(S.w), by:handle, at:new Date().toISOString(),
     season:DATA.season, gw:DATA.gw, upd:DATA.updated, thr:S.thr, w, claim:claimOf(S.w), cred:credibility(S.w,S.thr).ok,
-    cols:[c1,c2], top: top.map(([p,s]) => [p.n, p.t, +s.toFixed(2)]), cmp:[S.a,S.b] };
+    cols:[c1,c2], top: top.map(([p,s]) => [p.n, p.t, +s.toFixed(2)]), cmp:[S.a,S.b], outcome:Grade.suggestOutcome(w) };
   rc.id = hash(JSON.stringify([rc.name, rc.by, rc.at, rc.w]));
   const enc = b64e(rc);
   try { const k = JSON.parse(localStorage.getItem('sl_takes')||'[]'); k.unshift(enc); localStorage.setItem('sl_takes', JSON.stringify(k.slice(0,50))); } catch {}
@@ -326,6 +326,9 @@ function doLock(handle) {
 }
 
 // ---------- receipt ----------
+const OUT_SHORT = { gc90:'G+A per 90', xgxa90:'xG+xA per 90', cs90:'clean sheets per 90', minutes:'minutes' };
+const outOf = rc => rc.outcome || 'gc90';           // receipts locked before this existed were graded on G+A
+const baseName = rc => Grade.BASELINES[outOf(rc)].label.toLowerCase();  // e.g. "plain clean sheets"
 const idStr = id => String(id).padStart(6, '0');
 const shareUrl = rc => location.origin + location.pathname + '#r=' + b64e(rc);
 
@@ -348,7 +351,7 @@ function renderReceipt() {
         ${rc.top.slice(1).map((t,i) => `<div class="row"><b>${i+2}</b><span>${esc(t[0])}</span><span style="color:var(--mute)">${esc(t[1])}</span><span>${t[2].toFixed(2)}</span></div>`).join('')}
       </div>
       <details class="rformula"><summary>Show the formula</summary>${esc(formula)}. Players need ${rc.thr}+ minutes. Scored per 90 on ${seasonLabel(rc.season)} data up to GW${rc.gw}.</details>
-      <div class="rfoot"><span id="rec"><b>TRACK RECORD</b><br>Too early · ${Math.min(graded,3)} of 3 weeks in<br>vs plain G+A per 90</span>
+      <div class="rfoot"><span id="rec"><b>TRACK RECORD</b><br>Too early · ${Math.min(graded,3)} of 3 weeks in<br>vs ${baseName(rc)}</span>
         <span style="text-align:right">@${esc(rc.by)}<br><b>${esc(location.host||'statlab.fc')}</b></span></div>
     </article>
     <section class="replay"><button class="d o" id="rpb">REPLAY ON PAST WEEKS</button><div id="rpo"></div></section>
@@ -420,7 +423,7 @@ async function cardBlob(rc) {
   // footer
   g.fillStyle = 'rgba(255,255,255,.18)'; g.fillRect(hx, 1160, hw, 2);
   g.fillStyle = '#fff'; g.font = `600 28px ${M}`; g.fillText('TRACK RECORD', hx, 1212);
-  g.fillStyle = '#D8DEE8'; g.font = `400 26px ${M}`; g.fillText('Too early · vs plain G+A per 90', hx, 1254);
+  g.fillStyle = '#D8DEE8'; g.font = `400 26px ${M}`; g.fillText('Too early · vs ' + baseName(rc), hx, 1254);
   g.textAlign = 'right'; g.fillStyle = '#fff'; g.font = `600 28px ${M}`; g.fillText('@' + rc.by, hx+hw, 1212);
   g.fillStyle = '#C6FF3D'; g.font = `900 44px ${D}`; g.fillText('STATLAB FC', hx+hw, 1262); g.textAlign = 'left';
   return new Promise(res => c.toBlob(res, 'image/png'));
@@ -437,7 +440,7 @@ function wrap(g, text, x, y, maxW, lh, maxLines) {
 // ---------- replay (hindsight only: never counted, never ranked) ----------
 const OUT_NAMES = { gc90:'Goals + assists per 90', xgxa90:'xG + xA per 90', cs90:'Clean sheets per 90 (GK and defenders)' };
 async function replayView(rc, pick) {
-  const outcome = pick || Grade.suggestOutcome(rc.w), auto = !pick;
+  const outcome = pick || rc.outcome || Grade.suggestOutcome(rc.w), auto = !pick && !rc.outcome;
   rc = { ...rc, outcome };
   const el = document.getElementById('rpo'); el.innerHTML = '<p class="rpn">Rewinding the tape…</p>';
   try {
@@ -466,8 +469,8 @@ async function fillRecord(rc) {
     const snaps = (await Promise.all(idx.snapshots.map(n => fetch(dir + n + '.json').then(r => r.json())))).sort((a,b) => a.gw - b.gw);
     const r = Grade.grade(DIALS, rc, snaps); if (r.error) return;
     const wk = `${Math.min(r.weeks, 3)} of 3 weeks in`;
-    if (!r.endGw) { el.innerHTML = `<b>TRACK RECORD</b><br>Too early · 0 of 3 weeks in<br>vs plain G+A per 90`; return; }
-    el.innerHTML = `<b>TRACK RECORD${r.hindsight ? ' · HINDSIGHT' : ''}</b><br>Oracle: ${r.oracleText}${r.tooEarly ? ' · ' + wk : ' hit'}<br>vs plain G+A: ${r.baselineText}<br>Scout: ${r.scoutText}${r.hindsight ? '<br><i>Not counted</i>' : ''}`;
+    if (!r.endGw) { el.innerHTML = `<b>TRACK RECORD</b><br>Too early · 0 of 3 weeks in<br>vs ${baseName(rc)}`; return; }
+    el.innerHTML = `<b>TRACK RECORD${r.hindsight ? ' · HINDSIGHT' : ''}</b><br>Oracle: ${r.oracleText}${r.tooEarly ? ' · ' + wk : ' hit'}<br>vs ${baseName(rc)}: ${r.baselineText}<br>Scout: ${r.scoutText}${r.hindsight ? '<br><i>Not counted</i>' : ''}`;
   } catch {}
 }
 function route() {
