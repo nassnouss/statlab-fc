@@ -145,10 +145,34 @@ function renderHome() {
       <span><span class="nm d" style="${nmFs(b.n,1)}">${esc(b.n)}</span><span class="tag">${esc(DATA.teams[b.t].n.toUpperCase())} · ${POS[b.p].toUpperCase()} ⌄</span></span>
     </button>
     <div class="stampv d" style="top:50%">WHO'S BETTER?</div>
-    <div class="actions"><button class="pill lime d" id="settle" style="background:var(--night)">SETTLE IT <span style="font-family:system-ui">→</span></button></div>
+    <div class="actions"><button class="howbtn" id="how" aria-haspopup="dialog"><b>?</b> HOW IT WORKS · 4 STEPS</button><button class="pill lime d" id="settle" style="background:var(--night)">SETTLE IT <span style="font-family:system-ui">→</span></button></div>
   </div>`;
   $app.querySelectorAll('[data-pick]').forEach(el => el.onclick = () => openPicker(el.dataset.pick));
   document.getElementById('settle').onclick = startFlip;
+  document.getElementById('how').onclick = openGuide;
+  if (!localStorage.getItem('sl_guide')) setTimeout(openGuide, 700);
+}
+
+const GUIDE = [
+  ['WHO\u2019S BETTER?', 'Two players are on the pitch. Tap a kit to swap either one, then hit SETTLE IT.'],
+  ['THE FLIP', 'Drag the sliders for goals, assists, tackles and more. Keep going until the order flips. The price shows what you\u2019d have to believe.'],
+  ['LOCK IT IN', 'Happy with your formula? Slide the bolt all the way across, add a handle, and your take is sealed.'],
+  ['THE RECEIPT', 'Share the card. Your track record builds as weeks pass, and Replay shows how it would have done on past gameweeks.']
+];
+function openGuide() {
+  try { localStorage.setItem('sl_guide', '1'); } catch {}
+  if (document.querySelector('.sheet')) return;
+  const el = document.createElement('div'); el.className = 'sheet';
+  el.innerHTML = `<div class="in guide" role="dialog" aria-label="How it works"><div class="grab"></div>
+    <div class="d gh">HOW IT WORKS</div>
+    <ol class="steps">${GUIDE.map((g,i) => `<li><span class="d n">${i+1}</span><span><b class="d">${g[0]}</b>${g[1]}</span></li>`).join('')}</ol>
+    <button class="pill lime d" id="gok">GOT IT <span style="font-family:system-ui">\u2192</span></button></div>`;
+  document.body.append(el);
+  const close = () => { el.remove(); document.removeEventListener('keydown', esc); };
+  const esc = e => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', esc);
+  el.onclick = e => { if (e.target === el) close(); };
+  el.querySelector('#gok').onclick = close; el.querySelector('#gok').focus();
 }
 
 function startFlip() {
