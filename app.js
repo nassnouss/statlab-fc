@@ -351,11 +351,13 @@ function renderReceipt() {
       <div class="rfoot"><span id="rec"><b>TRACK RECORD</b><br>Too early · ${Math.min(graded,3)} of 3 weeks in<br>vs plain G+A per 90</span>
         <span style="text-align:right">@${esc(rc.by)}<br><b>${esc(location.host||'statlab.fc')}</b></span></div>
     </article>
+    <section class="replay"><button class="d o" id="rpb">REPLAY ON PAST WEEKS</button><div id="rpo"></div></section>
     <div class="center" style="font-size:12px;color:var(--mute)">Saves as 1080×1350. The link rebuilds this card anywhere.</div>
     <div class="sharegrid"><button class="d" id="wa">WHATSAPP</button><button class="d" id="sh">SHARE</button><button class="d o" id="sv">SAVE</button></div>
     <div class="links"><button id="counter">Dare a mate to counter it →</button><button id="own">${mine?'Make another take':'Make your own take'}</button></div>
   </div><div class="foot">Stat Sheet: Fantasy Premier League data via vaastav/Fantasy-Premier-League, ${esc(rc.upd)}. Hobby project, not affiliated with the Premier League.</div></div>`;
   fillRecord(rc);
+  document.getElementById('rpb').onclick = () => replayView(rc);
   document.getElementById('wa').onclick = () => window.open('https://wa.me/?text=' + encodeURIComponent(`${rc.name}: ${rc.claim}. #1 is ${rc.top[0][0]}. Locked in ${fmtDate(rc.at)}. Counter it: ${shareUrl(rc)}`), '_blank', 'noopener');
   document.getElementById('sh').onclick = () => shareCard(rc);
   document.getElementById('sv').onclick = async () => { const blob = await cardBlob(rc); download(blob, `statlab-${idStr(rc.id)}.png`); };
@@ -430,6 +432,19 @@ function wrap(g, text, x, y, maxW, lh, maxLines) {
   for (const w of words) { const test = line ? line + ' ' + w : w;
     if (g.measureText(test).width > maxW && line) { g.fillText(line, x, y + n*lh); line = w; if (++n >= maxLines) return; } else line = test; }
   g.fillText(line, x, y + n*lh);
+}
+
+// ---------- replay (hindsight only: never counted, never ranked) ----------
+async function replayView(rc) {
+  const el = document.getElementById('rpo'); el.innerHTML = '<p class="rpn">Rewinding the tape…</p>';
+  try {
+    const dir = `snapshots/${rc.season}/`, idx = await (await fetch(dir + 'index.json', { cache:'no-cache' })).json();
+    const snaps = (await Promise.all(idx.snapshots.map(n => fetch(dir + n + '.json').then(r => r.json())))).sort((a,b) => a.gw - b.gw);
+    const rows = Grade.replay(DIALS, rc, snaps);
+    el.innerHTML = `<div class="rpbox"><div class="stampv rpstamp d">HINDSIGHT · NOT COUNTED</div>
+      <p class="rpn">Your formula, re-run as if locked in at each past week. You could already see this data, so none of it counts toward your record and nothing here is ranked.</p>
+      ${rows.length ? rows.map(r => `<div class="row rprow"><b>GW${r.lockGw}→${r.endGw}</b><span>Oracle ${r.oracleText}</span><span style="color:var(--mute)">plain G+A ${r.baselineText}</span></div>`).join('') : '<p class="rpn">Too early. Not enough backfilled weeks for a fair replay.</p>'}</div>`;
+  } catch { el.innerHTML = '<p class="rpn">Could not load the past weeks. Try again.</p>'; }
 }
 
 // ---------- boot ----------

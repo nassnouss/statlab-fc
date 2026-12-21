@@ -2,7 +2,7 @@
    Pure functions over weekly snapshots ({gw, updated, backfilled?, cols, rows}). Works in browser (window.Grade) and node. */
 (function (root) {
 'use strict';
-const WINDOW_DEFAULT = 4, MIN_WEEKS = 3, MIN_PLAYERS = 8, MIN_WINDOW_MIN = 90, HIDDEN_RANK = 30, TOP_N = 10, MIN_HIDDEN = 3;
+const WINDOW_DEFAULT = 4, MIN_WEEKS = 3, MIN_PLAYERS = 8, MIN_WINDOW_MIN = 90, HIDDEN_RANK = 30, TOP_N = 10;
 const OUTCOMES = {
   gc90:   { label:'Goal contributions per 90', f: w => per90(w, w.goals_scored + w.assists, 'min') },
   xgxa90: { label:'xG + xA per 90', f: w => per90(w, w.expected_goals + w.expected_assists, 'min') },
@@ -63,17 +63,28 @@ function grade(dials, rc, snaps) {
   if (!endSnap) { out.oracle = out.scout = out.baseline = null; out.verdict = 'Too early'; return out; }
   const ora = gradePicks(lock.top, lock, lockSnap, endSnap, outcome), base = gradePicks(lock.baseTop, lock, lockSnap, endSnap, outcome);
   const sco = gradePicks(lock.hidden, lock, lockSnap, endSnap, outcome);
-  const scoutTooEarly = weeks < MIN_WEEKS || sco.graded < MIN_HIDDEN;
   const tooEarly = weeks < MIN_WEEKS || ora.graded < MIN_PLAYERS;
   const lift = base.hits ? (ora.hits / ora.graded) / (base.hits / base.graded) - 1 : null; // relative to baseline hit rate
-  Object.assign(out, { oracle: ora, baseline: base, scout: sco, tooEarly, scoutTooEarly,
+  Object.assign(out, { oracle: ora, baseline: base, scout: sco, tooEarly, scoutTooEarly: weeks < MIN_WEEKS,
     lift, beats: ora.graded && base.graded ? ora.hits / ora.graded - base.hits / base.graded : null,
     oracleText: tooEarly ? 'Too early' : `${ora.hits} of ${ora.graded}`,
     baselineText: base.graded < MIN_PLAYERS || tooEarly ? 'Too early' : `${base.hits} of ${base.graded}`,
-    scoutText: !sco.picked ? 'No Hidden Picks' : scoutTooEarly ? 'Too early' : `${sco.hits} of ${sco.graded}`,
+    scoutText: out.scoutTooEarly ? 'Too early' : !sco.picked ? 'No Hidden Picks' : `${sco.hits} of ${sco.graded}`,
     stamp: hindsight ? 'HINDSIGHT' : 'LIVE' });
   return out;
 }
-const api = { grade, lockIn, gradePicks, makeScorer, OUTCOMES, CONST: { WINDOW_DEFAULT, MIN_WEEKS, MIN_PLAYERS, MIN_HIDDEN, MIN_WINDOW_MIN, HIDDEN_RANK, TOP_N } };
+/* Replay (hindsight only): run a formula over every backfilled lock-in week that has a full window. Never counted, never ranked. */
+function replay(dials, rc, snaps) {
+  const rows = [];
+  for (const s of snaps) {
+    if (!s.backfilled) continue;
+    const r = grade(dials, { ...rc, gw: s.gw, thr: Math.round(rc.thr / (rc.gw || s.gw) * s.gw), at: null }, snaps);
+    if (r.error || !r.endGw || r.tooEarly) continue;
+    rows.push({ lockGw: s.gw, endGw: r.endGw, weeks: r.weeks, oracleText: r.oracleText, baselineText: r.baselineText, scoutText: r.scoutText,
+      oracle: r.oracle, baseline: r.baseline, beats: r.beats, stamp: 'HINDSIGHT', counts: false });
+  }
+  return rows;
+}
+const api = { replay, grade, lockIn, gradePicks, makeScorer, OUTCOMES, CONST: { WINDOW_DEFAULT, MIN_WEEKS, MIN_PLAYERS, MIN_WINDOW_MIN, HIDDEN_RANK, TOP_N } };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Grade = api;
 })(typeof window !== 'undefined' ? window : globalThis);
