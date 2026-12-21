@@ -15,5 +15,5 @@ jobs:
         run: |
           git config user.name "statlab-bot"
           git config user.email "statlab-bot@users.noreply.github.com"
-          git add data.json snapshots
+          git add data.json snapshots matches
           git diff --cached --quiet || (git commit -m "Weekly data update" && git push)
