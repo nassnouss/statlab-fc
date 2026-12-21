@@ -28,4 +28,8 @@ ok(rpLive.every(x => x.lockGw <= 6), 'replay: only backfilled weeks are replayed
 ok(G.suggestOutcome(formulas['Ball-Winner']) === 'cs90' && G.suggestOutcome(formulas.Finisher) === 'gc90', 'outcome auto-pick: defensive formula -> clean sheets, attacking -> G+A');
 const rcs = G.replay(dials, { w: formulas['Ball-Winner'], thr: 450, gw: 10, outcome: 'cs90' }, snaps);
 ok(rcs.length > 0 && rcs.every(x => x.baselineLabel === 'Plain clean sheets' && x.stamp === 'HINDSIGHT' && !x.counts), 'clean-sheet replay uses a clean-sheet baseline, still HINDSIGHT');
+// Fair fight: the plain list picks the same positions as the formula, whatever the formula leans on
+const pos = Object.fromEntries(snaps[5].rows.map(r => [r[snaps[5].cols.indexOf('id')], r[snaps[5].cols.indexOf('pos')]])), mix = ids => ids.map(i => pos[i]).sort().join();
+for (const [n, w] of Object.entries(formulas)) for (const outcome of ['gc90', 'cs90']) { const l = G.lockIn(dials, { w, thr: 270 }, snaps[5], outcome);
+  ok(l.baseTop.length === l.top.length && mix(l.baseTop) === mix(l.top), `${n} (${outcome}): plain list has the same positions`); }
 process.exit(fail ? 1 : 0);
