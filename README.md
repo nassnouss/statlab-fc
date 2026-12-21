@@ -29,3 +29,14 @@ A GitHub Action (`.github/workflows/weekly-data.yml`) runs it every Monday and c
 
 ## Grading (Oracle + Scout)
 `grading.js` (`Grade.grade(dials, receipt, snapshots)`) grades a locked formula's Top 10 over the next 4 GWs vs the median player in the same position (outcome: G+A per 90 by default), next to a plain G+A per 90 baseline. Scout = Top-10 picks outside the baseline's Top 30. Under 3 graded weeks or 8 graded players (Scout: 3 graded Hidden Picks) shows "Too early"; results show "7 of 10". Any window touching a `"backfilled": true` snapshot, or data that predates lock-in, is stamped HINDSIGHT and never counted. Test: `node tests/grading.test.js`.
+
+## Accounts and saved takes (optional, free)
+
+Takes can be saved on a free Supabase project so Receipts get short `#t=` links that work on any device.
+1. Create a free project at supabase.com.
+2. In the SQL Editor, run `supabase/setup.sql` once.
+3. Authentication → Sign In / Providers → turn on **Allow anonymous sign-ins**.
+4. Put the Project URL and publishable key into `config.js`.
+
+With `config.js` empty, the site works as before (takes on the device and in `#r=` links). Locked takes are insert-only:
+row-level security has no update or delete policies, and the server stamps the handle and lock-in time.

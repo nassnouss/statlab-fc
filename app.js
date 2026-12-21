@@ -316,24 +316,31 @@ function renderLock() {
   knob.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); set(maxX()); confirmLock(); } };
 }
 
-function confirmLock() {
-  const handle = localStorage.getItem('sl_handle');
+async function confirmLock() {
+  let handle = localStorage.getItem('sl_handle');
+  if (Cloud.on) {
+    try { handle = await Cloud.handle(); if (handle) localStorage.setItem('sl_handle', handle); }
+    catch { toast("Couldn't reach the server. Saving this take on this device only."); return doLock(handle || 'anon', true); }
+  }
   if (handle) return doLock(handle);
   const el = document.createElement('div'); el.className = 'sheet';
   el.innerHTML = `<div class="in" role="dialog" aria-label="Put your name on it"><div class="grab"></div>
-    <p class="sub">Put a name on it. Pick a handle. Nobody needs your email yet.</p>
+    <p class="sub">Put a name on it. Pick a handle. Nobody needs your email.</p>
     <input type="text" id="hd" placeholder="yourhandle" maxlength="20" autocomplete="off" autocapitalize="none" aria-label="Handle">
     <button class="pill lime d" id="hgo">LOCK IT IN</button>
-    <p style="font-size:11px;margin:10px 0 0;color:#46506a">Accounts come later. For now your handle lives on this device and in the Receipt link.</p></div>`;
+    <p style="font-size:11px;margin:10px 0 0;color:#46506a">${Cloud.on ? 'Your handle is yours for good, and every take you lock is saved for anyone with the link. Keep using this browser to stay signed in.' : 'Accounts come later. For now your handle lives on this device and in the Receipt link.'}</p></div>`;
   document.body.append(el);
-  const go = () => { const h = document.getElementById('hd').value.trim().replace(/^@+/,'').replace(/[^\w.]/g,'').slice(0,20); if (!h) { toast('A handle, please. Even a pundit has a name.'); return; } localStorage.setItem('sl_handle', h); el.remove(); doLock(h); };
+  let busy = false;
+  const go = async () => { if (busy) return; const h = document.getElementById('hd').value.trim().replace(/^@+/,'').replace(/[^\w.]/g,'').slice(0,20); if (!h) { toast('A handle, please. Even a pundit has a name.'); return; }
+    if (Cloud.on) { busy = true; try { if (await Cloud.claim(h) === 'taken') { busy = false; toast(`@${h} is taken. Pick another.`); return; } } catch { busy = false; toast("Couldn't reach the server. Try again in a moment."); return; } }
+    localStorage.setItem('sl_handle', h); el.remove(); doLock(h); };
   document.getElementById('hgo').onclick = go;
   document.getElementById('hd').onkeydown = e => { if (e.key==='Enter') go(); };
   el.onclick = e => { if (e.target === el) { el.remove(); renderLock(); } };
   setTimeout(() => document.getElementById('hd').focus(), 80);
 }
 
-function doLock(handle) {
+async function doLock(handle, localOnly) {
   const r = ranked(S.w, S.thr);
   const top = r.slice(0,5);
   const [c1, c2] = kitPair(top[0][0].t, top[1][0].t);
@@ -341,11 +348,16 @@ function doLock(handle) {
   const rc = { v:1, name:(S.draftName||nameOf(S.w)).trim() || nameOf(S.w), by:handle, at:new Date().toISOString(),
     season:DATA.season, gw:DATA.gw, upd:DATA.updated, thr:S.thr, w, claim:claimOf(S.w), cred:credibility(S.w,S.thr).ok,
     cols:[c1,c2], top: top.map(([p,s]) => [p.n, p.t, +s.toFixed(2)]), cmp:[S.a,S.b], outcome:Grade.suggestOutcome(w) };
-  rc.id = hash(JSON.stringify([rc.name, rc.by, rc.at, rc.w]));
-  const enc = b64e(rc);
+  let saved = rc;
+  if (Cloud.on && !localOnly) {
+    try { saved = await Cloud.save(rc); }
+    catch { saved = rc; toast("Couldn't save to the server. This take lives on this device and in its link."); }
+  }
+  saved.id = hash(JSON.stringify([saved.name, saved.by, saved.at, saved.w]));
+  const enc = b64e(saved);
   try { const k = JSON.parse(localStorage.getItem('sl_takes')||'[]'); k.unshift(enc); localStorage.setItem('sl_takes', JSON.stringify(k.slice(0,50))); } catch {}
-  S.draftName = null; S.receipt = rc;
-  history.pushState(null, '', '#r=' + enc);
+  S.draftName = null; S.receipt = saved;
+  history.pushState(null, '', linkHash(saved));
   setScreen('receipt');
 }
 
@@ -354,14 +366,15 @@ const OUT_SHORT = { gc90:'G+A per 90', xgxa90:'xG+xA per 90', cs90:'clean sheets
 const outOf = rc => rc.outcome || 'gc90';           // receipts locked before this existed were graded on G+A
 const baseName = rc => Grade.BASELINES[outOf(rc)].label.toLowerCase();  // e.g. "plain clean sheets"
 const idStr = id => String(id).padStart(6, '0');
-const shareUrl = rc => location.origin + location.pathname + '#r=' + b64e(rc);
+const linkHash = rc => rc.sid ? '#t=' + rc.sid : '#r=' + b64e(rc);
+const shareUrl = rc => location.origin + location.pathname + linkHash(rc);
 
 function renderReceipt() {
   const rc = S.receipt;
   const [c1, c2] = rc.cols;
   const graded = Math.max(0, DATA.gw - rc.gw);
   const formula = Object.entries(rc.w).map(([k,v]) => `${v.toFixed(1)}× ${DIALS.find(d=>d.k===k).label.toLowerCase()}`).join(' + ');
-  const mine = rc.by === localStorage.getItem('sl_handle');
+  const mine = !!rc.by && rc.by === localStorage.getItem('sl_handle');
   $app.innerHTML = `
   <div class="screen" id="receipt"><div class="rwrap">
     <article class="rcard">
@@ -379,9 +392,9 @@ function renderReceipt() {
         <span style="text-align:right">@${esc(rc.by)}<br><b>${esc(location.host||'statlab.fc')}</b></span></div>
     </article>
     <section class="replay"><button class="d o" id="rpb">REPLAY ON PAST WEEKS</button><div id="rpo"></div></section>
-    <div class="center" style="font-size:12px;color:var(--mute)">Saves as 1080×1350. The link rebuilds this card anywhere.</div>
+    <div class="center" style="font-size:12px;color:var(--mute)">Saves as 1080×1350. ${rc.sid ? 'Saved for good. The link opens this card anywhere.' : 'The link rebuilds this card anywhere.'}</div>
     <div class="sharegrid"><button class="d" id="wa">WHATSAPP</button><button class="d" id="sh">SHARE</button><button class="d o" id="sv">SAVE</button></div>
-    <div class="links"><button id="counter">Dare a mate to counter it →</button><button id="own">${mine?'Make another take':'Make your own take'}</button></div>
+    <div class="links"><button id="counter">Dare a mate to counter it →</button><button id="own">${mine?'Make another take':'Make your own take'}</button>${Cloud.on && mine ? '<button id="mytakes">My takes</button>' : ''}</div>
   </div><div class="foot">Stat Sheet: Fantasy Premier League data via vaastav/Fantasy-Premier-League, ${esc(rc.upd)}. Hobby project, not affiliated with the Premier League.</div></div>`;
   fillRecord(rc);
   document.getElementById('rpb').onclick = () => replayView(rc);
@@ -395,6 +408,21 @@ function renderReceipt() {
     history.pushState(null,'',location.pathname); setScreen('flip'); toast('Their formula, your dials. Counter away.');
   };
   document.getElementById('own').onclick = () => { history.pushState(null,'',location.pathname); S.receipt = null; setScreen('home'); };
+  document.getElementById('mytakes')?.addEventListener('click', openMine);
+}
+
+async function openMine() {
+  const el = document.createElement('div'); el.className = 'sheet';
+  el.innerHTML = `<div class="in" role="dialog" aria-label="My takes"><div class="grab"></div><div class="d gh">MY TAKES</div><div id="mtl" style="color:var(--mute)">Loading…</div></div>`;
+  document.body.append(el);
+  el.onclick = e => { if (e.target === el) el.remove(); };
+  const box = el.querySelector('#mtl');
+  try {
+    const list = await Cloud.mine();
+    if (!list.length) { box.textContent = 'Nothing locked in yet on this browser.'; return; }
+    box.innerHTML = list.map(t => `<a class="row" style="display:flex;justify-content:space-between;gap:12px;padding:10px 0;color:inherit;text-decoration:none" href="#t=${esc(t.sid)}"><span>${esc(t.name)}</span><span style="color:var(--mute)">${fmtDate(t.at)}</span></a>`).join('');
+    box.querySelectorAll('a').forEach(a => a.addEventListener('click', () => el.remove()));
+  } catch { box.textContent = "Couldn't reach the server. Try again in a moment."; }
 }
 
 function download(blob, name) { const u = URL.createObjectURL(blob), a = document.createElement('a'); a.href=u; a.download=name; document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(u),2000); }
@@ -497,7 +525,12 @@ async function fillRecord(rc) {
     el.innerHTML = `<b>TRACK RECORD${r.hindsight ? ' · HINDSIGHT' : ''}</b><br>Oracle: ${r.oracleText}${r.tooEarly ? ' · ' + wk : ' hit'}<br>vs ${baseName(rc)}: ${r.baselineText}<br>Scout: ${r.scoutText}${r.hindsight ? '<br><i>Not counted</i>' : ''}`;
   } catch {}
 }
-function route() {
+async function route() {
+  const t = location.hash.match(/^#t=([0-9a-f-]{36})$/i);
+  if (t) {
+    if (!Cloud.on) toast("This Receipt lives on the server, which isn't set up yet.");
+    else { try { const rc = await Cloud.get(t[1]); if (rc) { rc.id = hash(JSON.stringify([rc.name, rc.by, rc.at, rc.w])); S.receipt = rc; setScreen('receipt'); return; } toast("Can't find that Receipt."); } catch { toast("Couldn't reach the server. Try the link again in a moment."); } }
+  }
   const m = location.hash.match(/^#r=(.+)$/);
   if (m) { try { S.receipt = b64d(m[1]); setScreen('receipt'); return; } catch { toast("That Receipt link is mangled. Even Route One football doesn't do that."); } }
   if (S.screen === 'receipt') { S.receipt = null; S.screen = 'home'; }
