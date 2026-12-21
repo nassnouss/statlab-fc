@@ -158,3 +158,29 @@ input[type=range]::-moz-range-thumb{width:30px;height:30px;border:0;border-radiu
 .steps .n{flex:none;width:44px;height:44px;display:grid;place-items:center;background:var(--night);color:var(--lime);font-size:30px;border-radius:10px;line-height:1}
 .steps b{display:block;font-size:24px;line-height:1;margin-bottom:3px;letter-spacing:.01em}
 .guide .pill.lime{flex:none}
+
+/* My takes: dark text on the cream sheet, with a real contrast ratio (night on glow is about 16:1, muted ink about 7:1). */
+.mth{font-size:44px;line-height:1;margin:2px 0 10px;color:var(--night);flex:none}
+.mtl{overflow-y:auto;color:#2B3550;font-size:15px}
+.mtr{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:12px 4px;min-height:48px;color:var(--night);text-decoration:none;border-top:2px solid rgba(7,16,31,.14)}
+.mtr:first-child{border-top:0}
+.mtr b{font-size:16px;font-weight:700;color:var(--night)}
+.mtr time{color:#2B3550;font-size:13px;font-weight:600;white-space:nowrap}
+.mtr span{grid-column:1/-1;font-size:13px;color:#2B3550;line-height:1.35}
+.mtr:hover,.mtr:focus-visible{background:rgba(7,16,31,.07);outline:0}
+.mtr:focus-visible{box-shadow:inset 0 0 0 2px var(--night)}
+
+/* Duels */
+.duels{display:flex;flex-direction:column;gap:12px}
+.duels:empty{display:none}
+.dh{font-size:26px;letter-spacing:.02em;color:var(--lime)}
+.dn{margin:0;font-size:13px;color:var(--mute)}
+.duelc{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.18);border-radius:16px;padding:12px}
+.dgrid{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:stretch}
+.vs{align-self:center;font-size:20px;color:var(--mute)}
+.dside{display:flex;flex-direction:column;gap:3px;padding:10px;border-radius:12px;border:2px solid rgba(255,255,255,.18);color:#fff;text-decoration:none;font-size:12px;line-height:1.35;min-width:0;overflow-wrap:anywhere}
+.dside b{font-size:18px;line-height:1;color:var(--glow)}
+.dside i{font-size:11px;color:var(--mute)}
+.dside.win{border-color:var(--lime);background:rgba(198,255,61,.1)}
+.dside:focus-visible{outline:2px solid var(--lime)}
+.dst{margin-top:8px;font-size:12px;color:var(--mute);line-height:1.4}
