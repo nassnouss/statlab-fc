@@ -522,12 +522,12 @@ async function replayView(rc, pick) {
     el.innerHTML = `<div class="rpbox"><div class="rpstamp d">HINDSIGHT · NOT COUNTED</div>
       <details class="rpwhy" open><summary>What is this?</summary>
         <p>We re-ran your formula as if you had locked it in at an earlier week, then checked how its Top 10 did over the next few weeks.</p>
-        <p><b>Your formula</b> = how many of your Top 10 beat the median player. <b>The plain list</b> = the same test for a simple list with no formula (goals + assists, or clean sheets for defensive formulas). Higher is better.</p>
+        <p><b>Your formula</b> = how many of your Top 10 beat the median player. <b>The plain list</b> = the same test for a simple list with no formula (goals + assists, or clean sheets for defensive formulas). It picks as many players from each position as you did, so nobody gains from an easier position. Higher is better.</p>
         <p><b>Outcome</b> = the scoreboard that decides if a pick did well: <select id="rpo-sel" aria-label="Outcome">${Object.entries(OUT_NAMES).map(([k,v]) => `<option value="${k}"${k===outcome?' selected':''}>${v}${auto&&k===outcome?' (auto)':''}</option>`).join('')}</select> Defensive formulas are auto-matched to clean sheets, since goals and assists are unfair to defenders.</p>
         <p>You could already see this data, so it is for fun. It never counts toward your record and is never ranked.</p></details>
       ${rows.length ? `<div class="rpt"><div class="rph"><span>Locked at → checked at</span><span>Your formula</span><span>${esc(rows[0].baselineLabel)}</span></div>${rows.map(r => { const nm = ids => ids.map((id,i) => `${i+1}. ${esc(BYID.get(id)?.n || '#'+id)}${r.oracle.hitIds.includes(id) || r.baseline.hitIds.includes(id) ? ' ✓' : ''}`).join('<br>');
         return `<details class="rpd"><summary class="rpr"><span>MW${r.lockGw} → MW${r.endGw}</span><span class="${r.beats > 0 ? 'win' : ''}">${r.oracleText}</span><span>${r.baselineText}</span></summary>
-        <div class="rpl"><div><b>Your Top 10</b><br>${nm(r.top)}</div><div><b>${esc(r.baselineLabel)} Top 10</b><br>${nm(r.baseTop)}</div></div></details>`; }).join('')}</div>
+        <div class="rpl"><div><b>Your Top 10</b><br>${nm(r.top)}</div><div><b>${esc(r.baselineLabel)}, same positions</b><br>${nm(r.baseTop)}</div></div></details>`; }).join('')}</div>
       <p class="rpn">Lime = your formula beat the plain list that week. "6 of 10" means 6 of 10 picks beat the median. Tap a row to see the names (✓ = beat the median).</p>` : '<p class="rpn">Too early. Not enough backfilled weeks for a fair replay.</p>'}</div>`;
   document.getElementById('rpo-sel').onchange = e => replayView(rc, e.target.value);
   } catch { el.innerHTML = '<p class="rpn">Could not load the past weeks. Try again.</p>'; }

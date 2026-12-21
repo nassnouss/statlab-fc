@@ -28,7 +28,7 @@ columns-plus-rows format, never overwritten) and `index.json`. A grading window 
 A GitHub Action (`.github/workflows/weekly-data.yml`) runs it every Monday and commits; you can also run it from the Actions tab.
 
 ## Grading (Oracle + Scout)
-`grading.js` (`Grade.grade(dials, receipt, snapshots)`) grades a locked formula's Top 10 over the next 4 MWs vs the median player in the same position (outcome: G+A per 90 by default), next to a plain G+A per 90 baseline. Scout = Top-10 picks outside the baseline's Top 30. Under 3 graded weeks or 8 graded players (Scout: 3 graded Hidden Picks) shows "Too early"; results show "7 of 10". Any window touching a `"backfilled": true` snapshot, or data that predates lock-in, is stamped HINDSIGHT and never counted. Test: `node tests/grading.test.js`.
+`grading.js` (`Grade.grade(dials, receipt, snapshots)`) grades a locked formula's Top 10 over the next 4 MWs vs the median player in the same position (outcome: G+A per 90 by default), next to a plain G+A per 90 baseline that picks as many players from each position as the formula did. Scout = Top-10 picks outside the baseline's Top 30. Under 3 graded weeks or 8 graded players (Scout: 3 graded Hidden Picks) shows "Too early"; results show "7 of 10". Any window touching a `"backfilled": true` snapshot, or data that predates lock-in, is stamped HINDSIGHT and never counted. Test: `node tests/grading.test.js`.
 
 ## Accounts and saved takes (optional, free)
 

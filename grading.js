@@ -39,13 +39,19 @@ function makeScorer(dials, snap, thr) {
   return (p, w) => { let n = 0, den = 0; for (const d of dials) { const x = w[d.k] || 0; if (x > 0) { n += x * Math.min(1.5, per90(p, p[d.k]) / scale[d.k]); den += x; } } return den ? 10 * n / den : 0; };
 }
 const rank = (arr, key) => arr.map(p => [p, key(p)]).sort((a, b) => b[1] - a[1] || a[0].id - b[0].id);
+/* The plain list's picks for a fair fight: its best players, but as many from each position as the formula picked. Every pick is marked
+   against his own position, and some are easier to beat. Same rule as samePositions in metrics.js. */
+function samePositions(sorted, top) {
+  const need = {}; for (const p of top) need[p.pos] = (need[p.pos] || 0) + 1;
+  return sorted.filter(p => need[p.pos] > 0 && need[p.pos]-- > 0);
+}
 /* Lock a formula: freeze Top 10, the baseline's Top 30 and Hidden Picks from the lock-in snapshot. */
 function lockIn(dials, rc, lockSnap, outcome) {
   const o = OUTCOMES[outcome || 'gc90'], thr = rc.thr, elig = toPlayers(lockSnap).filter(p => p.min >= thr && (!o.posOnly || o.posOnly.includes(p.pos)));
   const sc = makeScorer(dials, lockSnap, thr);
-  const top = rank(elig, p => sc(p, rc.w)).slice(0, TOP_N).map(x => x[0].id);
+  const picks = rank(elig, p => sc(p, rc.w)).slice(0, TOP_N).map(x => x[0]), top = picks.map(p => p.id);
   const ga = rank(elig, BASELINES[outcome || 'gc90'].f);
-  const baseTop = ga.slice(0, TOP_N).map(x => x[0].id), base30 = new Set(ga.slice(0, HIDDEN_RANK).map(x => x[0].id));
+  const baseTop = samePositions(ga.map(x => x[0]), picks).map(p => p.id), base30 = new Set(ga.slice(0, HIDDEN_RANK).map(x => x[0].id));
   return { eligible: elig.map(p => p.id), top, baseTop, hidden: top.filter(id => !base30.has(id)) };
 }
 /* Grade one set of picks over [lockSnap, endSnap]. A player is graded only with 90+ minutes in the window (or any, for the minutes outcome). */
