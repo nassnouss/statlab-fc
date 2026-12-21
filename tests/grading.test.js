@@ -10,9 +10,10 @@ for (const [name, w] of Object.entries(formulas)) for (const gw of [1, 4, 6]) {
   console.log(`${name} lock GW${gw}: ${r.stamp} weeks=${r.weeks} oracle=${r.oracleText} base=${r.baselineText} scout=${r.scoutText} (hidden ${r.hidden.length}) raw ${r.oracle.hits}/${r.oracle.graded} vs ${r.baseline.hits}/${r.baseline.graded}`);
   ok(r.hindsight && !r.counts && r.stamp === 'HINDSIGHT', `${name} GW${gw} stamped HINDSIGHT and not counted`);
 }
-const r6 = G.grade(dials, { w: formulas.Default, thr: 360, gw: 8, at: '2026-12-21T03:00:00Z' }, snaps);
+const NEWEST = snaps[snaps.length - 1].gw;
+const r6 = G.grade(dials, { w: formulas.Default, thr: 360, gw: NEWEST - 2, at: '2026-12-21T03:00:00Z' }, snaps);
 ok(r6.weeks === 2 && r6.tooEarly && r6.oracleText === 'Too early', 'only 2 weeks of data -> Too early, no percentage');
-const r7 = G.grade(dials, { w: formulas.Default, thr: 450, gw: 10, at: '2026-12-21T03:00:00Z' }, snaps);
+const r7 = G.grade(dials, { w: formulas.Default, thr: 450, gw: NEWEST, at: '2026-12-21T03:00:00Z' }, snaps);
 ok(r7.weeks === 0 && r7.verdict === 'Too early' && !r7.counts, 'lock at newest GW: nothing to grade yet');
 const r8 = G.grade(dials, { w: formulas.Default, thr: 90, gw: 2, at: '2026-12-21T03:00:00Z' }, snaps);
 ok(r8.top.length === 10 && /^\d+ of \d+$/.test(r8.oracleText), 'Top 10 and denominators shown ("N of M")');
