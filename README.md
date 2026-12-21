@@ -20,7 +20,7 @@ Commit `data.json`. Receipts store their own Top 5, so old links keep working.
 - Receipts live in the URL hash (`#r=...`), no backend. Handle and your takes are saved in localStorage.
 
 ## Not built yet
-Accounts, Duels, Graveyard, Sandbox CSV.
+Graveyard, Sandbox CSV, weekly table (parked until grading is real).
 
 ## Weekly snapshots (for Oracle/Scout grading)
 `scripts/build_data.py` also writes `snapshots/<season>/gwNN.json` (cumulative totals after a fully finished matchweek,
@@ -40,3 +40,6 @@ Takes can be saved on a free Supabase project so Receipts get short `#t=` links 
 
 With `config.js` empty, the site works as before (takes on the device and in `#r=` links). Locked takes are insert-only:
 row-level security has no update or delete policies, and the server stamps the handle and lock-in time.
+
+## Home, Hot takes, Undo and Archive
+Run `supabase/home.sql` once (after `setup.sql` and `duels.sql`). It adds `take_archives` and `take_shares` (row-level security on, no updates) and `undo_take()`, the only way a take can ever be removed: owner only, within 5 minutes, before sharing or a counter. Drafts live on the device (localStorage). Home reads the round's next fixture from `data.json` (`fx`), written by `scripts/build_data.py`.

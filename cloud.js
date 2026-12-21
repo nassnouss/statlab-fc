@@ -82,5 +82,62 @@ async function me() {
   const { data: { session } } = await sb.auth.getSession();
   return session ? session.user.id : null;
 }
-window.Cloud = { on, handle, claim, save, get, mine, counters, me };
+// Newest takes first. Archived ones are left out of public lists (they still count and their links still work).
+async function archivedAmong(ids) {
+  if (!ids.length) return new Set();
+  const { data, error } = await sb.from('take_archives').select('take_id').in('take_id', ids);
+  if (error) return new Set();
+  return new Set(data.map(r => r.take_id));
+}
+async function recent(n = 40) {
+  await client();
+  const { data, error } = await sb.from('takes').select().order('created_at', { ascending: false }).limit(n);
+  if (error) throw error;
+  const gone = await archivedAmong(data.map(r => r.id));
+  return data.filter(r => !gone.has(r.id)).map(toReceipt);
+}
+// Newest counters, each with the take it answers: [[original, counter], ...]
+async function duels(n = 20) {
+  await client();
+  const { data, error } = await sb.from('takes').select().not('counter_of', 'is', null).order('created_at', { ascending: false }).limit(n);
+  if (error) throw error;
+  if (!data.length) return [];
+  const { data: ps, error: e2 } = await sb.from('takes').select().in('id', [...new Set(data.map(r => r.counter_of))]);
+  if (e2) throw e2;
+  const by = new Map(ps.map(r => [r.id, toReceipt(r)]));
+  return data.map(r => [by.get(r.counter_of), toReceipt(r)]).filter(x => x[0]);
+}
+// Takes that compare this player or have him in their Top 5.
+async function about(id, name) {
+  await client();
+  const [a, b] = await Promise.all([
+    sb.from('takes').select().contains('receipt', { cmp: [id] }).order('created_at', { ascending: false }).limit(40),
+    sb.from('takes').select().contains('receipt', { top: [[name]] }).order('created_at', { ascending: false }).limit(40)]);
+  if (a.error) throw a.error; if (b.error) throw b.error;
+  const seen = new Map(); [...a.data, ...b.data].forEach(r => seen.set(r.id, r));
+  const rows = [...seen.values()].sort((x, y) => y.created_at.localeCompare(x.created_at));
+  const gone = await archivedAmong(rows.map(r => r.id));
+  return rows.filter(r => !gone.has(r.id)).map(toReceipt);
+}
+// Archive, Undo and share marks (rules are enforced by the database, see supabase/home.sql).
+async function archivedIds() {
+  await client();
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return new Set();
+  const { data, error } = await sb.from('take_archives').select('take_id').eq('user_id', session.user.id);
+  if (error) throw error;
+  return new Set(data.map(r => r.take_id));
+}
+async function isArchived(sid) { await client(); return (await archivedAmong([sid])).has(sid); }
+async function archive(sid) { await account(); const { error } = await sb.from('take_archives').insert({ take_id: sid }); if (error && error.code !== '23505') throw error; }
+async function unarchive(sid) { await account(); const { error } = await sb.from('take_archives').delete().eq('take_id', sid); if (error) throw error; }
+async function undo(sid) { await account(); const { error } = await sb.rpc('undo_take', { tid: sid }); if (error) throw error; }
+async function markShared(sid) { await account(); const { error } = await sb.from('take_shares').insert({ take_id: sid }); if (error && error.code !== '23505') throw error; }
+async function isShared(sid) {
+  await client();
+  const { data, error } = await sb.from('take_shares').select('take_id').eq('take_id', sid).maybeSingle();
+  if (error) return false;
+  return !!data;
+}
+window.Cloud = { on, handle, claim, save, get, mine, counters, me, recent, duels, about, archivedIds, isArchived, archive, unarchive, undo, markShared, isShared };
 })();
