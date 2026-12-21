@@ -1,0 +1,22 @@
+// node tests/grading.test.js  — grades sample formulas on the backfilled weeks (all HINDSIGHT) and checks the rules.
+const fs = require('fs'), path = require('path'), G = require('../grading.js');
+const dir = path.join(__dirname, '../snapshots/2026-27');
+const snaps = fs.readdirSync(dir).filter(f => /^gw\d+\.json$/.test(f)).sort().map(f => JSON.parse(fs.readFileSync(path.join(dir, f))));
+const dials = ['goals_scored','expected_assists','tackles','recoveries','assists','expected_goals','clearances_blocks_interceptions','defensive_contribution','saves','clean_sheets','bonus','creativity','threat','influence'].map(k => ({ k }));
+let fail = 0; const ok = (c, m) => { if (!c) { fail++; console.log('FAIL', m); } else console.log('ok  ', m); };
+const formulas = { 'Finisher': { goals_scored: 1.5, expected_goals: .5, assists: .5 }, 'Ball-Winner': { tackles: 1.5, recoveries: 1, defensive_contribution: 1 }, 'Default': { goals_scored: 1.5, expected_assists: 1, tackles: .5, recoveries: .5, assists: .5, expected_goals: .5 } };
+for (const [name, w] of Object.entries(formulas)) for (const gw of [1, 4, 6]) {
+  const r = G.grade(dials, { w, thr: 45 * gw, gw, at: '2026-12-21T03:00:00Z' }, snaps);
+  console.log(`${name} lock GW${gw}: ${r.stamp} weeks=${r.weeks} oracle=${r.oracleText} base=${r.baselineText} scout=${r.scoutText} (hidden ${r.hidden.length}) raw ${r.oracle.hits}/${r.oracle.graded} vs ${r.baseline.hits}/${r.baseline.graded}`);
+  ok(r.hindsight && !r.counts && r.stamp === 'HINDSIGHT', `${name} GW${gw} stamped HINDSIGHT and not counted`);
+}
+const r6 = G.grade(dials, { w: formulas.Default, thr: 360, gw: 8, at: '2026-12-21T03:00:00Z' }, snaps);
+ok(r6.weeks === 2 && r6.tooEarly && r6.oracleText === 'Too early', 'only 2 weeks of data -> Too early, no percentage');
+const r7 = G.grade(dials, { w: formulas.Default, thr: 450, gw: 10, at: '2026-12-21T03:00:00Z' }, snaps);
+ok(r7.weeks === 0 && r7.verdict === 'Too early' && !r7.counts, 'lock at newest GW: nothing to grade yet');
+const r8 = G.grade(dials, { w: formulas.Default, thr: 90, gw: 2, at: '2026-12-21T03:00:00Z' }, snaps);
+ok(r8.top.length === 10 && /^\d+ of \d+$/.test(r8.oracleText), 'Top 10 and denominators shown ("N of M")');
+const live = JSON.parse(JSON.stringify(snaps)); live.forEach(s => { if (s.gw > 6) delete s.backfilled; if (s.gw > 6) s.updated = '2026-12-28'; });
+const r9 = G.grade(dials, { w: formulas.Default, thr: 270, gw: 6, at: '2026-12-22T00:00:00Z' }, live);
+ok(r9.counts && r9.stamp === 'LIVE' && r9.weeks === 4, 'sanity: simulated live data after lock counts (' + r9.stamp + ', weeks=' + r9.weeks + ')');
+process.exit(fail ? 1 : 0);

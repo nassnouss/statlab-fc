@@ -348,13 +348,14 @@ function renderReceipt() {
         ${rc.top.slice(1).map((t,i) => `<div class="row"><b>${i+2}</b><span>${esc(t[0])}</span><span style="color:var(--mute)">${esc(t[1])}</span><span>${t[2].toFixed(2)}</span></div>`).join('')}
       </div>
       <details class="rformula"><summary>Show the formula</summary>${esc(formula)}. Players need ${rc.thr}+ minutes. Scored per 90 on ${seasonLabel(rc.season)} data up to GW${rc.gw}.</details>
-      <div class="rfoot"><span><b>TRACK RECORD</b><br>Too early · ${Math.min(graded,3)} of 3 weeks in<br>vs plain G+A per 90</span>
+      <div class="rfoot"><span id="rec"><b>TRACK RECORD</b><br>Too early · ${Math.min(graded,3)} of 3 weeks in<br>vs plain G+A per 90</span>
         <span style="text-align:right">@${esc(rc.by)}<br><b>${esc(location.host||'statlab.fc')}</b></span></div>
     </article>
     <div class="center" style="font-size:12px;color:var(--mute)">Saves as 1080×1350. The link rebuilds this card anywhere.</div>
     <div class="sharegrid"><button class="d" id="wa">WHATSAPP</button><button class="d" id="sh">SHARE</button><button class="d o" id="sv">SAVE</button></div>
     <div class="links"><button id="counter">Dare a mate to counter it →</button><button id="own">${mine?'Make another take':'Make your own take'}</button></div>
   </div><div class="foot">Stat Sheet: Fantasy Premier League data via vaastav/Fantasy-Premier-League, ${esc(rc.upd)}. Hobby project, not affiliated with the Premier League.</div></div>`;
+  fillRecord(rc);
   document.getElementById('wa').onclick = () => window.open('https://wa.me/?text=' + encodeURIComponent(`${rc.name}: ${rc.claim}. #1 is ${rc.top[0][0]}. Locked in ${fmtDate(rc.at)}. Counter it: ${shareUrl(rc)}`), '_blank', 'noopener');
   document.getElementById('sh').onclick = () => shareCard(rc);
   document.getElementById('sv').onclick = async () => { const blob = await cardBlob(rc); download(blob, `statlab-${idStr(rc.id)}.png`); };
@@ -432,6 +433,17 @@ function wrap(g, text, x, y, maxW, lh, maxLines) {
 }
 
 // ---------- boot ----------
+async function fillRecord(rc) {
+  const el = document.getElementById('rec'); if (!el || !window.Grade) return;
+  try {
+    const dir = `snapshots/${rc.season}/`, idx = await (await fetch(dir + 'index.json', { cache:'no-cache' })).json();
+    const snaps = (await Promise.all(idx.snapshots.map(n => fetch(dir + n + '.json').then(r => r.json())))).sort((a,b) => a.gw - b.gw);
+    const r = Grade.grade(DIALS, rc, snaps); if (r.error) return;
+    const wk = `${Math.min(r.weeks, 3)} of 3 weeks in`;
+    if (!r.endGw) { el.innerHTML = `<b>TRACK RECORD</b><br>Too early · 0 of 3 weeks in<br>vs plain G+A per 90`; return; }
+    el.innerHTML = `<b>TRACK RECORD${r.hindsight ? ' · HINDSIGHT' : ''}</b><br>Oracle: ${r.oracleText}${r.tooEarly ? ' · ' + wk : ' hit'}<br>vs plain G+A: ${r.baselineText}<br>Scout: ${r.scoutText}${r.hindsight ? '<br><i>Not counted</i>' : ''}`;
+  } catch {}
+}
 function route() {
   const m = location.hash.match(/^#r=(.+)$/);
   if (m) { try { S.receipt = b64d(m[1]); setScreen('receipt'); return; } catch { toast("That Receipt link is mangled. Even Route One football doesn't do that."); } }

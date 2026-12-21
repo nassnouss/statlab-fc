@@ -20,9 +20,12 @@ Commit `data.json`. Receipts store their own Top 5, so old links keep working.
 - Receipts live in the URL hash (`#r=...`), no backend. Handle and your takes are saved in localStorage.
 
 ## Not built yet
-Oracle/Scout grading, accounts, Duels, Graveyard, Sandbox CSV.
+Accounts, Duels, Graveyard, Sandbox CSV.
 
 ## Weekly snapshots (for Oracle/Scout grading)
 `scripts/build_data.py` also writes `snapshots/<season>/gwNN.json` (cumulative totals after a fully finished gameweek,
 columns-plus-rows format, never overwritten) and `index.json`. A grading window = later snapshot minus earlier one.
 A GitHub Action (`.github/workflows/weekly-data.yml`) runs it every Monday and commits; you can also run it from the Actions tab.
+
+## Grading (Oracle + Scout)
+`grading.js` (`Grade.grade(dials, receipt, snapshots)`) grades a locked formula's Top 10 over the next 4 GWs vs the median player in the same position (outcome: G+A per 90 by default), next to a plain G+A per 90 baseline. Scout = Top-10 picks outside the baseline's Top 30. Under 3 graded weeks or 8 graded players shows "Too early"; results show "7 of 10". Any window touching a `"backfilled": true` snapshot, or data that predates lock-in, is stamped HINDSIGHT and never counted. Test: `node tests/grading.test.js`.
