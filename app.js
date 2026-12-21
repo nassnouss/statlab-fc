@@ -23,8 +23,8 @@ const POS = { 1:'Goalkeeper', 2:'Defender', 3:'Midfield', 4:'Forward' };
 const DEF_THR = 450, BASE_THR = 450, WMAX = 3;
 const defaults = () => Object.fromEntries(DIALS.map(d => [d.k, d.def]));
 
-let DATA, BYID = new Map(), SCALE = {};
-const S = { screen:'home', a:null, b:null, w:defaults(), thr:DEF_THR, startLeader:null, flipped:false, more:false, receipt:null };
+let DATA, BYID = new Map(), BYNAME = new Map(), SCALE = {};
+const S = { screen:'home', pid:null, tab:'locked', filter:'all', a:null, b:null, w:defaults(), thr:DEF_THR, startLeader:null, flipped:false, more:false, receipt:null };
 
 const $app = document.getElementById('app');
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -127,18 +127,19 @@ const seasonLabel = s => 'PL ' + s.slice(2,4) + '/' + s.slice(5);
 function setScreen(name) { S.screen = name; render(); window.scrollTo(0,0); }
 
 function render() {
-  ({ home:renderHome, flip:renderFlip, lock:renderLock, receipt:renderReceipt })[S.screen]();
+  clearInterval(S.tick);
+  ({ home:renderHome, pair:renderPair, flip:renderFlip, lock:renderLock, receipt:renderReceipt, takes:renderTakes, hot:renderHot, duels:renderDuels, player:renderPlayer })[S.screen]();
 }
 
 function kitStyle(c) { return `background-color:${c};`; }
 
-function renderHome() {
+function renderPair() {
   const a = BYID.get(S.a), b = BYID.get(S.b);
   const [ca, cb] = kitPair(a.t, b.t);
   $app.innerHTML = `
-  <div class="screen" id="home">
+  <div class="screen" id="pair">
     <button class="kit half ${isLight(ca)?'dark':''}" style="${kitStyle(ca)}" data-pick="a" aria-label="Change first player: ${esc(a.n)}">
-      <span class="top"><span class="d brand">STATLAB FC</span><span>HOT PAIR · MW${DATA.gw}</span></span>
+      <span class="top"><button class="d brand" id="tohome" aria-label="Back to Home">← STATLAB FC</button><span>HOT PAIR · MW${mwNow()}</span></span>
       <span><span class="tag">${esc(DATA.teams[a.t].n.toUpperCase())} · ${POS[a.p].toUpperCase()} ⌄</span><span class="nm d" style="${nmFs(a.n,1)}">${esc(a.n)}</span></span>
     </button>
     <button class="kit half ${isLight(cb)?'dark':''}" style="${kitStyle(cb)};padding:104px 24px 116px" data-pick="b" aria-label="Change second player: ${esc(b.n)}">
@@ -148,7 +149,8 @@ function renderHome() {
     <div class="actions"><button class="howbtn" id="how" aria-haspopup="dialog"><b>?</b> HOW IT WORKS · 4 STEPS</button><button class="pill lime d" id="settle" style="background:var(--night)">SETTLE IT <span style="font-family:system-ui">→</span></button></div>
   </div>`;
   $app.querySelectorAll('[data-pick]').forEach(el => el.onclick = () => openPicker(el.dataset.pick));
-  document.getElementById('settle').onclick = startFlip;
+  document.getElementById('settle').onclick = () => { S.draftId = null; S.remix = null; startFlip(); };
+  document.getElementById('tohome').onclick = e => { e.stopPropagation(); setScreen('home'); };
   document.getElementById('how').onclick = openGuide;
   if (!localStorage.getItem('sl_guide')) setTimeout(openGuide, 700);
 }
@@ -176,7 +178,7 @@ function openGuide() {
 }
 
 function startFlip() {
-  S.w = defaults(); S.more = false;
+  S.w = defaults(); S.more = false; S.backTo = 'pair';
   const a = BYID.get(S.a), b = BYID.get(S.b);
   S.startLeader = score(a, S.w) >= score(b, S.w) ? 'a' : 'b';
   S.flipped = false;
@@ -210,6 +212,7 @@ function renderFlip() {
     </div>
     <div class="flipfoot">
       <button class="pill white d" id="lock">LOCK IT IN</button>
+      <button class="reset" id="savedraft">Save as a draft</button>
       <button class="reset" id="reset">Reset the dials</button>
     </div>
   </div>`;
@@ -220,9 +223,10 @@ function renderFlip() {
   });
   document.getElementById('thr').oninput = e => { S.thr = +e.target.value; e.target.style.setProperty('--v',(S.thr-90)/810*100+'%'); document.getElementById('thrv').textContent=S.thr; update(); };
   document.getElementById('more').onclick = () => { S.more = !S.more; document.getElementById('moreDials').classList.toggle('hidden', !S.more); document.getElementById('more').textContent = S.more?'− fewer dials':'+ '+(DIALS.length-4)+' more dials'; };
-  document.getElementById('back').onclick = () => setScreen('home');
+  document.getElementById('back').onclick = () => setScreen(S.backTo || 'pair');
   document.getElementById('reset').onclick = () => { S.w = defaults(); S.thr = DEF_THR; S.flipped=false; renderFlip(); };
   document.getElementById('lock').onclick = () => setScreen('lock');
+  document.getElementById('savedraft').onclick = () => { saveDraft(); toast('Saved. Find it in My takes › Drafts.'); };
   update(true);
 }
 
@@ -253,7 +257,7 @@ function update(first) {
 }
 
 // ---------- picker ----------
-function openPicker(which) {
+function openPicker(which, onPick) {
   const base = ranked(defaults(), 0).map(x => x[0]);
   base.sort((x,y) => (x.m >= DEF_THR ? 0 : 1) - (y.m >= DEF_THR ? 0 : 1));
   const el = document.createElement('div'); el.className = 'sheet';
@@ -274,6 +278,7 @@ function openPicker(which) {
   list.onclick = e => {
     const r = e.target.closest('[data-id]'); if (!r) return;
     const id = +r.dataset.id, other = which === 'a' ? 'b' : 'a';
+    if (onPick) { close(); onPick(id); return; }
     if (id === S[other]) { toast('Pick two different players. Even Route One needs a pair.'); return; }
     S[which] = id; close(); render();
   };
@@ -294,7 +299,7 @@ function renderLock() {
       <label class="namel">NAME YOUR TAKE<input type="text" id="nm" value="${esc(nm)}" maxlength="28" autocomplete="off"></label>
       <div class="chips">
         <span>${esc(claim)}</span><span>${seasonLabel(DATA.season)} · MW${DATA.gw}</span><span>${S.thr} min+</span>
-        <span>Graded on ${OUT_SHORT[lockOutcome(S.w)]}, 4 MWs</span><span class="hl">vs ${Grade.BASELINES[lockOutcome(S.w)].label.toLowerCase()}</span>${S.counter ? `<span class="hl">DUEL vs @${esc(S.counter.by)}</span>` : ''}
+        <span>Graded on ${OUT_SHORT[lockOutcome(S.w)]}, 4 MWs</span><span class="hl">vs ${Grade.BASELINES[lockOutcome(S.w)].label.toLowerCase()}</span>${S.counter ? `<span class="hl">DUEL vs @${esc(S.counter.by)}</span>` : ''}${S.remix ? `<span class="hl">REMIX OF @${esc(S.remix.by)}</span>` : ''}
         <span class="${cred.ok?'hl':'bad'}" title="${esc(cred.why)}">${cred.ok?'CREDIBLE':'SUSPICIOUS'}</span>
       </div>
       <div style="font-size:12px;color:var(--mute)">${esc(cred.why)}</div>
@@ -350,6 +355,7 @@ async function doLock(handle, localOnly) {
     season:DATA.season, gw:DATA.gw, upd:DATA.updated, thr:S.thr, w, claim:claimOf(S.w), cred:credibility(S.w,S.thr).ok,
     cols:[c1,c2], top: top.map(([p,s]) => [p.n, p.t, +s.toFixed(2)]), cmp:[S.a,S.b], outcome:lockOutcome(w) };
   if (S.counter) rc.counterOf = S.counter.sid;
+  if (S.remix) rc.remix = S.remix;
   let saved = rc;
   if (Cloud.on && !localOnly) {
     try { saved = await Cloud.save(rc); }
@@ -358,6 +364,7 @@ async function doLock(handle, localOnly) {
   saved.id = hash(JSON.stringify([saved.name, saved.by, saved.at, saved.w]));
   const enc = b64e(saved);
   try { const k = JSON.parse(localStorage.getItem('sl_takes')||'[]'); k.unshift(enc); localStorage.setItem('sl_takes', JSON.stringify(k.slice(0,50))); } catch {}
+  dropDraft(S.draftId); S.draftId = null; S.remix = null; if (saved.sid) S.justLocked = { sid: saved.sid, t: Date.now() }; feed = null;
   S.draftName = null; S.counter = null; S.receipt = saved;
   history.pushState(null, '', linkHash(saved));
   setScreen('receipt');
@@ -383,53 +390,59 @@ function renderReceipt() {
     <article class="rcard">
       <div class="rhead" style="background:linear-gradient(115deg,${c1} 0 62%,${c2} 62% 100%);color:${isLight(c1)?'#07101F':'#fff'}">
         <div class="t"><span>${esc(rc.name.toUpperCase())}</span><span style="color:#07101F">No. ${idStr(rc.id)}</span></div>
-        <div><div style="font-size:11px;letter-spacing:.14em">#1 ON THIS FORMULA</div><div class="nm d">${esc(rc.top[0][0])}</div></div>
+        <div><div style="font-size:11px;letter-spacing:.14em">#1 ON THIS FORMULA</div><div class="nm d">${plink(rc.top[0][0], rc.top[0][1])}</div></div>
         </div>
       <div class="rbody">
-        <span class="badge">LOCKED IN ${fmtDate(rc.at)}</span>
+        <span class="badge">LOCKED IN ${fmtDate(rc.at)}</span><span id="archb"></span>${rc.remix ? `<div class="remixof">REMIX OF ${rc.remix.sid ? `<a href="#t=${esc(rc.remix.sid)}">@${esc(rc.remix.by)}</a>` : `@${esc(rc.remix.by)}`}</div>` : ''}
         <div class="claim d">${esc(rc.claim)}</div>
-        ${rc.top.slice(1).map((t,i) => `<div class="row"><b>${i+2}</b><span>${esc(t[0])}</span><span style="color:var(--mute)">${esc(t[1])}</span><span>${t[2].toFixed(2)}</span></div>`).join('')}
+        ${rc.top.slice(1).map((t,i) => `<div class="row"><b>${i+2}</b><span>${plink(t[0], t[1])}</span><span style="color:var(--mute)">${esc(t[1])}</span><span>${t[2].toFixed(2)}</span></div>`).join('')}
       </div>
       <details class="rformula"><summary>Show the formula</summary>${esc(formula)}. Players need ${rc.thr}+ minutes. Scored per 90 on ${seasonLabel(rc.season)} data up to GW${rc.gw}.</details>
       <div class="rfoot"><span id="rec"><b>TRACK RECORD</b><br>Too early · ${Math.min(graded,3)} of 3 weeks in<br>vs ${baseName(rc)}</span>
         <span style="text-align:right">@${esc(rc.by)}<br><b>${esc(location.host||'statlab.fc')}</b></span></div>
     </article>
+    <div id="undo"></div>
     <section class="replay"><button class="d o" id="rpb">REPLAY ON PAST WEEKS</button><div id="rpo"></div></section>
     <section class="duels" id="duel"></section>
     <div class="center" style="font-size:12px;color:var(--mute)">Saves as 1080×1350. ${rc.sid ? 'Saved for good. The link opens this card anywhere.' : 'The link rebuilds this card anywhere.'}</div>
     <div class="sharegrid"><button class="d" id="wa">WHATSAPP</button><button class="d" id="sh">SHARE</button><button class="d o" id="sv">SAVE</button></div>
-    <div class="links"><button id="counter">${rc.sid && mine ? 'Dare a mate to counter it →' : 'Counter it →'}</button><button id="own">${mine?'Make another take':'Make your own take'}</button>${Cloud.on && mine ? '<button id="mytakes">My takes</button>' : ''}</div>
+    <div class="links"><button id="counter">${rc.sid && mine ? 'Dare a mate to counter it →' : 'Counter it →'}</button><button id="remix">Remix it</button><button id="own">${mine?'Done':'Make your own take'}</button>${mine ? '<button id="mytakes">My takes</button>' : ''}</div>
   </div><div class="foot">Stat Sheet: Fantasy Premier League data via vaastav/Fantasy-Premier-League, ${esc(rc.upd)}. Hobby project, not affiliated with the Premier League.</div></div>`;
-  fillRecord(rc); fillDuel(rc);
+  fillRecord(rc); fillDuel(rc); fillUndo(rc); fillArchived(rc);
   document.getElementById('rpb').onclick = () => replayView(rc);
-  document.getElementById('wa').onclick = () => window.open('https://wa.me/?text=' + encodeURIComponent(`${rc.name}: ${rc.claim}. #1 is ${rc.top[0][0]}. Locked in ${fmtDate(rc.at)}. Counter it: ${shareUrl(rc)}`), '_blank', 'noopener');
-  document.getElementById('sh').onclick = () => shareCard(rc);
-  document.getElementById('sv').onclick = async () => { const blob = await cardBlob(rc); download(blob, `statlab-${idStr(rc.id)}.png`); };
-  document.getElementById('counter').onclick = async () => {
-    // Ownership is the account, not the handle remembered in localStorage (which can go stale).
-    let own = mine; if (rc.sid && Cloud.on) { try { const u = await Cloud.me(); if (rc.uid && u) own = rc.uid === u; } catch {} }
-    S.w = defaults(); DIALS.forEach(d => { if (rc.w[d.k] != null) S.w[d.k] = rc.w[d.k]; }); S.thr = rc.thr;
-    const [a,b] = rc.cmp && BYID.get(rc.cmp[0]) && BYID.get(rc.cmp[1]) ? rc.cmp : [S.a,S.b]; S.a=a; S.b=b;
-    S.startLeader = score(BYID.get(S.a),S.w) >= score(BYID.get(S.b),S.w) ? 'a' : 'b'; S.flipped=false; S.more=true; S.draftName=null;
-    S.counter = rc.sid && !own && Cloud.on ? { sid: rc.sid, by: rc.by, outcome: outOf(rc) } : null;
-    history.pushState(null,'',location.pathname); setScreen('flip'); toast(S.counter ? `Duel with @${rc.by}. Their formula, your dials.` : 'Their formula, your dials. Counter away.');
-  };
+  document.getElementById('wa').onclick = () => { endUndo(rc); window.open('https://wa.me/?text=' + encodeURIComponent(`${rc.name}: ${rc.claim}. #1 is ${rc.top[0][0]}. Locked in ${fmtDate(rc.at)}. Counter it: ${shareUrl(rc)}`), '_blank', 'noopener'); };
+  document.getElementById('sh').onclick = () => { endUndo(rc); shareCard(rc); };
+  document.getElementById('sv').onclick = async () => { endUndo(rc); const blob = await cardBlob(rc); download(blob, `statlab-${idStr(rc.id)}.png`); };
+  document.getElementById('counter').onclick = () => counterIt(rc);
+  document.getElementById('remix').onclick = () => remixIt(rc);
   document.getElementById('own').onclick = () => { S.counter = null; history.pushState(null,'',location.pathname); S.receipt = null; setScreen('home'); };
-  document.getElementById('mytakes')?.addEventListener('click', openMine);
+  document.getElementById('mytakes')?.addEventListener('click', () => { history.pushState(null, '', location.pathname); S.tab = 'locked'; setScreen('takes'); });
 }
 
-async function openMine() {
-  const el = document.createElement('div'); el.className = 'sheet';
-  el.innerHTML = `<div class="in" role="dialog" aria-label="My takes"><div class="grab"></div><div class="d mth">MY TAKES</div><div id="mtl" class="mtl">Loading…</div></div>`;
-  document.body.append(el);
-  el.onclick = e => { if (e.target === el) el.remove(); };
-  const box = el.querySelector('#mtl');
+// Undo bar (SPEC 4.2): 5 minutes after locking in, owner only, ended at once by sharing. The database enforces all of it.
+async function endUndo(rc) {
+  const bar = document.getElementById('undo'); if (bar) bar.innerHTML = '';
+  clearInterval(S.tick);
+  if (rc.sid && Cloud.on) { try { await Cloud.markShared(rc.sid); } catch {} }
+}
+async function fillUndo(rc) {
+  const bar = document.getElementById('undo'); if (!bar || !rc.sid || !Cloud.on) return;
   try {
-    const list = await Cloud.mine();
-    if (!list.length) { box.textContent = 'Nothing locked in yet on this browser.'; return; }
-    box.innerHTML = list.map(t => `<a class="mtr" href="#t=${esc(t.sid)}"><b>${esc(t.name)}</b><span>${t.counterOf ? 'Duel · ' : ''}${esc(t.claim)}</span><time>${fmtDate(t.at)}</time></a>`).join('');
-    box.querySelectorAll('a').forEach(a => a.addEventListener('click', () => el.remove()));
-  } catch { box.textContent = "Couldn't reach the server. Try again in a moment."; }
+    const just = S.justLocked && S.justLocked.sid === rc.sid;
+    const born = just ? S.justLocked.t : Date.parse(rc.at);       // a take just locked uses this device's clock, so skew can't shrink the bar
+    const until = born + UNDO_MS; if (Date.now() >= until) return;
+    const u = await Cloud.me(); if (!u || rc.uid !== u || await Cloud.isShared(rc.sid) || S.receipt !== rc) return;
+    bar.innerHTML = `<div class="undobar"><span>Changed your mind? You have <b id="uleft">${mmss(until - Date.now())}</b> to undo. Sharing it ends the window.</span><button id="undob" class="d">UNDO</button></div>`;
+    S.tick = setInterval(() => { const l = until - Date.now(); if (l <= 0) { clearInterval(S.tick); bar.innerHTML = ''; } else { const n = document.getElementById('uleft'); if (n) n.textContent = mmss(l); } }, 1000);
+    document.getElementById('undob').onclick = async () => {
+      try { await Cloud.undo(rc.sid); clearInterval(S.tick); const d = doUndoLocal(rc); S.receipt = null; openDraft(d); toast('Back in your drafts. Nothing was posted.'); }
+      catch (e) { toast(e && e.message ? e.message : 'Could not undo that.'); }
+    };
+  } catch {}
+}
+async function fillArchived(rc) {
+  const el = document.getElementById('archb'); if (!el || !rc.sid || !Cloud.on) return;
+  try { if (await Cloud.isArchived(rc.sid)) el.innerHTML = ' <span class="badge arch">ARCHIVED</span>'; } catch {}
 }
 
 function download(blob, name) { const u = URL.createObjectURL(blob), a = document.createElement('a'); a.href=u; a.download=name; document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(u),2000); }
@@ -520,6 +533,285 @@ async function replayView(rc, pick) {
   } catch { el.innerHTML = '<p class="rpn">Could not load the past weeks. Try again.</p>'; }
 }
 
+// ---------- local state: drafts and club (this device only, free) ----------
+const lsGet = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch { return d; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+const drafts = () => lsGet('sl_drafts', []);
+function saveDraft() {
+  const list = drafts(), w = {}; DIALS.forEach(d => { if (S.w[d.k] > 0) w[d.k] = +S.w[d.k].toFixed(1); });
+  const id = S.draftId || ('d' + Date.now().toString(36));
+  const d = { id, name: S.draftName || nameOf(S.w), w, thr: S.thr, a: S.a, b: S.b, remix: S.remix || null, at: new Date().toISOString() };
+  const i = list.findIndex(x => x.id === id); if (i >= 0) list[i] = d; else list.unshift(d);
+  lsSet('sl_drafts', list.slice(0, 30)); S.draftId = id; return d;
+}
+const dropDraft = id => { if (id) lsSet('sl_drafts', drafts().filter(d => d.id !== id)); };
+const rcToDraft = rc => ({ id: 'd' + Date.now().toString(36), name: rc.name, w: { ...rc.w }, thr: rc.thr, a: rc.cmp && rc.cmp[0], b: rc.cmp && rc.cmp[1], remix: rc.remix || null, at: new Date().toISOString() });
+function openDraft(d) {
+  S.w = defaults(); DIALS.forEach(x => { if (d.w[x.k] != null) S.w[x.k] = d.w[x.k]; }); S.thr = d.thr || DEF_THR;
+  if (BYID.get(d.a) && BYID.get(d.b)) { S.a = d.a; S.b = d.b; }
+  S.draftId = d.id; S.draftName = d.name; S.remix = d.remix || null; S.counter = null; S.more = true; S.flipped = false;
+  S.startLeader = score(BYID.get(S.a), defaults()) >= score(BYID.get(S.b), defaults()) ? 'a' : 'b';
+  S.backTo = S.screen === 'receipt' ? 'home' : S.screen; history.replaceState(null, '', location.pathname); setScreen('flip');
+}
+const mmss = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+const UNDO_MS = 5 * 60 * 1000;
+const idByName = (n, t) => BYNAME.get(n + '|' + t);
+const plink = (n, t) => { const id = idByName(n, t); return id ? `<a class="pl" href="#p=${id}">${esc(n)}</a>` : esc(n); };
+
+function confirmSheet(title, body, ok) {
+  return new Promise(res => {
+    const el = document.createElement('div'); el.className = 'sheet';
+    el.innerHTML = `<div class="in" role="dialog" aria-label="${esc(title)}"><div class="grab"></div><p class="sub">${esc(title)}</p><p class="cbody">${esc(body)}</p>
+      <button class="pill lime d" id="cok">${esc(ok)}</button><button class="reset" id="cno" style="color:#46506a;align-self:center">Never mind</button></div>`;
+    document.body.append(el);
+    const done = v => { el.remove(); res(v); };
+    el.onclick = e => { if (e.target === el) done(false); };
+    el.querySelector('#cok').onclick = () => done(true); el.querySelector('#cno').onclick = () => done(false); el.querySelector('#cok').focus();
+  });
+}
+function pickClub(then) {
+  const el = document.createElement('div'); el.className = 'sheet';
+  const teams = Object.values(DATA.teams).sort((x, y) => x.n.localeCompare(y.n));
+  el.innerHTML = `<div class="in" role="dialog" aria-label="Pick your club"><div class="grab"></div><p class="sub">Which club is yours?</p><div class="plist">${teams.map(t => `<button class="prow" data-c="${t.s}"><i style="background:${t.c}"></i><span class="n">${esc(t.n)}</span></button>`).join('')}</div></div>`;
+  document.body.append(el);
+  el.onclick = e => { if (e.target === el) el.remove(); const r = e.target.closest('[data-c]'); if (r) { localStorage.setItem('sl_club', r.dataset.c); el.remove(); then(); } };
+}
+
+// ---------- feed (recent takes + duels), cached for a minute ----------
+let feed = null;
+function loadFeed(force) {
+  if (!Cloud.on) return Promise.resolve(null);
+  if (feed && !force && Date.now() - feed.at < 60000) return feed.p;
+  const p = Promise.all([Cloud.recent(40), Cloud.duels(20)]).then(([recent, duels]) => ({ recent, duels }));
+  feed = { at: Date.now(), p }; p.catch(() => { if (feed && feed.p === p) feed = null; }); return p;
+}
+
+// ---------- HOME (SPEC 8) ----------
+const mwNow = () => DATA.fx ? DATA.fx.gw : DATA.gw + 1;
+function fixtureLine() {
+  const f = DATA.fx, n = s => (DATA.teams[s] || {}).n || s;
+  if (!f) return `MW${DATA.gw} is in the books`;
+  if (f.fin) return `FULL TIME · ${n(f.h)} ${f.hs}–${f.as} ${n(f.a)}`;
+  const d = new Date(f.ko);
+  return `NEXT UP · ${n(f.h)} v ${n(f.a)} · ${d.toLocaleDateString('en-GB', { weekday:'short', day:'numeric', month:'short' })}, ${d.toLocaleTimeString('en-GB', { hour:'2-digit', minute:'2-digit' })}`;
+}
+function renderHome() {
+  const [ha, hb] = hotPair();
+  const nd = drafts().length, nl = lsGet('sl_takes', []).length;
+  const returning = !!(localStorage.getItem('sl_handle') || nd);
+  const door = (go, title, sub, cls = '') => `<button class="door ${cls}" data-go="${go}"><span class="d dn">${title}</span><span class="ds" id="ds-${go}">${sub}</span><span class="arr" aria-hidden="true">→</span></button>`;
+  const settle = door('settle', 'SETTLE A DEBATE', `${esc(ha.n)} or ${esc(hb.n)}?`, returning ? 'sm' : 'lead');
+  const hot = door('hot', 'HOT TAKES', Cloud.on ? 'Fresh locked takes. Counter them or remix them.' : 'Needs the server, which isn’t set up yet.');
+  const mine = door('takes', 'MY TAKES', [nl && `${nl} locked`, nd && `${nd} draft${nd > 1 ? 's' : ''}`].filter(Boolean).join(' · ') || 'Drafts, locked and archived', returning ? 'lead' : '');
+  const doors = returning ? [mine, settle, hot, '<div id="duelslot"></div>'] : [settle, hot, '<div id="duelslot"></div>', mine];
+  $app.innerHTML = `
+  <div class="screen" id="homev">
+    <div class="hh"><span class="d brand">STATLAB FC</span><span class="mw d">MW${mwNow()}</span></div>
+    <div class="fx">${esc(fixtureLine())}</div>
+    <button class="srch" id="find" aria-label="Find a player"><span aria-hidden="true">⌕</span> Find a player</button>
+    <nav class="doors" aria-label="Where to?">${doors.join('')}</nav>
+    <div class="homefoot2"><button id="how2">How it works</button> · Stat Sheet updated ${esc(DATA.updated)}</div>
+  </div>`;
+  $app.querySelector('.doors').onclick = e => {
+    const b = e.target.closest('[data-go]'); if (!b) return;
+    if (b.dataset.go === 'settle') { S.a = ha.id; S.b = hb.id; setScreen('pair'); } else setScreen(b.dataset.go);
+  };
+  document.getElementById('find').onclick = () => openPicker(null, openPlayer);
+  document.getElementById('how2').onclick = openGuide;
+  loadFeed().then(f => {
+    if (!f || S.screen !== 'home') return;
+    const h = document.getElementById('ds-hot'); if (h) h.textContent = f.recent.length ? `${f.recent.length} recent takes. Counter them or remix them.` : 'Nothing locked yet. Be the first.';
+    const slot = document.getElementById('duelslot');
+    if (slot && f.duels.length) { slot.outerHTML = door('duels', 'DUELS', `${f.duels.length} live head-to-head${f.duels.length > 1 ? 's' : ''}`); }
+  }).catch(() => {});
+}
+function topbar(title, back) { return `<div class="tb"><button class="tback" id="tback">← ${back || 'HOME'}</button><span class="d tt">${title}</span></div>`; }
+const backHome = () => { history.replaceState(null, '', location.pathname); setScreen('home'); };
+
+// ---------- rows (Hot takes, player pages) ----------
+const ROWS = new Map(), GR = new Map();
+function isFlipped(rc) {
+  const a = BYID.get(rc.cmp && rc.cmp[0]), b = BYID.get(rc.cmp && rc.cmp[1]); if (!a || !b) return false;
+  const d0 = defaults(); return (score(a, d0) >= score(b, d0)) !== (score(a, rc.w) >= score(b, rc.w));
+}
+function gradeOf(rc) {
+  if (!GR.has(rc.sid)) GR.set(rc.sid, loadSnaps(rc.season).then(sn => Grade.grade(DIALS, rc, sn)).catch(() => null));
+  return GR.get(rc.sid);
+}
+async function verdictOf(rc) {
+  const r = await gradeOf(rc);
+  if (!r || r.error) return '';
+  if (!r.endGw) return 'Too early · 0 of 3 weeks in';
+  if (r.tooEarly) return `Too early · ${Math.min(r.weeks, 3)} of 3 weeks in`;
+  return `${r.oracleText} hit vs plain ${r.baselineText}${r.hindsight ? ' · hindsight, not counted' : ''}`;
+}
+function takeRow(rc, tag) {
+  ROWS.set(rc.sid, rc);
+  const t = rc.top[0];
+  return `<article class="trow"><a class="tmain" href="#t=${esc(rc.sid)}"><b class="d">${esc(rc.name)}</b><span>${esc(rc.claim)}</span></a>
+    <div class="tmeta"><span>@${esc(rc.by)}</span><span>${fmtDate(rc.at)}</span><span>#1 ${plink(t[0], t[1])}</span>${tag || ''}${rc.remix ? `<span>REMIX OF @${esc(rc.remix.by)}</span>` : ''}</div>
+    <div class="tverd" data-v="${esc(rc.sid)}">Checking the record…</div>
+    <div class="tact"><button data-counter="${esc(rc.sid)}">Counter it</button><button data-remix="${esc(rc.sid)}">Remix</button></div></article>`;
+}
+function bindRows(root) {
+  root.onclick = e => {
+    const c = e.target.closest('[data-counter]'), r = e.target.closest('[data-remix]');
+    if (c) counterIt(ROWS.get(c.dataset.counter)); else if (r) remixIt(ROWS.get(r.dataset.remix));
+  };
+  root.querySelectorAll('[data-v]').forEach(n => { const rc = ROWS.get(n.dataset.v); verdictOf(rc).then(v => { n.textContent = v; }); });
+}
+async function counterIt(rc) {
+  let own = !!rc.by && rc.by === localStorage.getItem('sl_handle');
+  if (rc.sid && Cloud.on) { try { const u = await Cloud.me(); if (rc.uid && u) own = rc.uid === u; } catch {} }
+  S.w = defaults(); DIALS.forEach(d => { if (rc.w[d.k] != null) S.w[d.k] = rc.w[d.k]; }); S.thr = rc.thr;
+  if (rc.cmp && BYID.get(rc.cmp[0]) && BYID.get(rc.cmp[1])) { S.a = rc.cmp[0]; S.b = rc.cmp[1]; }
+  S.startLeader = score(BYID.get(S.a), S.w) >= score(BYID.get(S.b), S.w) ? 'a' : 'b'; S.flipped = false; S.more = true; S.draftName = null; S.draftId = null; S.remix = null;
+  S.counter = rc.sid && !own && Cloud.on ? { sid: rc.sid, by: rc.by, outcome: outOf(rc) } : null;
+  S.backTo = S.screen === 'receipt' ? 'home' : S.screen;
+  history.pushState(null, '', location.pathname); setScreen('flip'); toast(S.counter ? `Duel with @${rc.by}. Their formula, your dials.` : 'Their formula, your dials. Counter away.');
+}
+// Remix: their formula becomes a new draft of yours, credited, no Duel.
+function remixIt(rc) {
+  const d = rcToDraft(rc); d.remix = { by: rc.by, sid: rc.sid || null }; d.name = ('Remix of ' + rc.name).slice(0, 28);
+  const list = drafts(); list.unshift(d); lsSet('sl_drafts', list.slice(0, 30));
+  openDraft(d); toast(`Remix of @${rc.by}. It’s saved in your drafts, credited to them.`);
+}
+
+// ---------- HOT TAKES ----------
+async function renderHot() {
+  const club = localStorage.getItem('sl_club');
+  const chip = (k, l) => `<button class="chip ${S.filter === k ? 'on' : ''}" data-f="${k}">${l}</button>`;
+  $app.innerHTML = `<div class="screen" id="hotv">${topbar('HOT TAKES')}
+    <div class="chips2">${chip('all', 'All')}${chip('flipped', 'Flipped')}${chip('called', 'Called it')}${chip('club', club ? 'My club · ' + esc(club) : 'My club')}</div>
+    ${club && S.filter === 'club' ? '<button class="reset" id="chg" style="align-self:flex-start;margin-left:14px">Change club</button>' : ''}
+    <div class="tlist" id="hl"><p class="sub2">Loading the takes…</p></div></div>`;
+  document.getElementById('tback').onclick = backHome;
+  $app.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { if (b.dataset.f === 'club' && !club) return pickClub(() => { S.filter = 'club'; renderHot(); }); S.filter = b.dataset.f; renderHot(); });
+  document.getElementById('chg')?.addEventListener('click', () => pickClub(renderHot));
+  const box = document.getElementById('hl');
+  if (!Cloud.on) { box.innerHTML = '<p class="sub2">Hot takes live on the server, which isn’t set up yet.</p>'; return; }
+  let f; try { f = await loadFeed(); } catch { box.innerHTML = '<p class="sub2">Couldn’t reach the server. Try again in a moment.</p>'; return; }
+  if (S.screen !== 'hot') return;
+  const duelIds = new Set(f.duels.flatMap(([p, c]) => [p.sid, c.sid]));
+  let rows = f.recent;
+  if (S.filter === 'flipped') rows = rows.filter(isFlipped);
+  if (S.filter === 'club' && club) rows = rows.filter(rc => (rc.cmp || []).some(id => (BYID.get(id) || {}).t === club) || rc.top.some(t => t[1] === club));
+  if (S.filter === 'called') { const gs = await Promise.all(rows.map(gradeOf)); if (S.screen !== 'hot' || S.filter !== 'called') return; rows = rows.filter((rc, i) => gs[i] && gs[i].counts && gs[i].beats > 0); }
+  const empty = { all: 'Nothing locked yet. Be the first to say something bold.', flipped: 'No flipped takes yet. Nobody has overturned the obvious.', called: 'Nobody has called it yet. A take is graded once 3 Matchweeks of live data arrive after it was locked in.', club: 'No takes about your club yet. Somebody should say something.' }[S.filter];
+  box.innerHTML = rows.length ? rows.map(rc => takeRow(rc, duelIds.has(rc.sid) ? '<span class="duelt">DUEL</span>' : '')).join('') : `<p class="sub2">${empty}</p>`;
+  bindRows(box);
+}
+
+// ---------- DUELS ----------
+function duelCards(pairs, snaps) {
+  const side = t => { const g = Grade.grade(DIALS, t, snaps); const done = g.endGw && !g.tooEarly;
+    return { t, g, done, sc: done && g.beats != null ? g.beats : null, line: g.error ? 'No data' : !g.endGw ? 'Too early' : `${g.oracleText} vs ${g.baselineText}` }; };
+  const cell = (x, win) => `<a class="dside${win ? ' win' : ''}" href="#t=${esc(x.t.sid)}"><b class="d">${esc(x.t.name.toUpperCase())}</b><span>@${esc(x.t.by)}</span><span>#1 ${esc(x.t.top[0][0])}</span><span>${esc(x.line)}</span>${x.g.hindsight && x.done ? '<i>Hindsight, not counted</i>' : ''}</a>`;
+  return pairs.map(([p, c]) => {
+    const a = side(p), b = side(c), both = a.sc != null && b.sc != null && a.g.counts && b.g.counts;
+    const win = both && a.sc !== b.sc ? (a.sc > b.sc ? 'a' : 'b') : null;
+    const state = !both ? (a.done && b.done ? 'Graded on past weeks, so no winner' : 'Open. Settles when both have 3+ weeks of live data') : win ? `@${esc((win === 'a' ? a : b).t.by)} is ahead` : 'Level';
+    return `<div class="duelc"><div class="dgrid">${cell(a, win === 'a')}<span class="vs d">VS</span>${cell(b, win === 'b')}</div><div class="dst">${state}. Hit rate is shown next to each one's plain baseline.</div></div>`;
+  }).join('');
+}
+async function renderDuels() {
+  $app.innerHTML = `<div class="screen" id="duelsv">${topbar('DUELS')}<div class="tlist" id="dl"><p class="sub2">Loading the duels…</p></div></div>`;
+  document.getElementById('tback').onclick = backHome;
+  const box = document.getElementById('dl');
+  try {
+    const f = await loadFeed(); if (S.screen !== 'duels') return;
+    if (!f || !f.duels.length) { box.innerHTML = '<p class="sub2">No duels yet. Counter a take in Hot takes and start one.</p>'; return; }
+    box.innerHTML = duelCards(f.duels, await loadSnaps(f.duels[0][0].season));
+  } catch { box.innerHTML = '<p class="sub2">Couldn’t load the duels. Try again in a moment.</p>'; }
+}
+
+// ---------- MY TAKES (SPEC 4.2) ----------
+function localTakes() { return lsGet('sl_takes', []).map(e => { try { return b64d(e); } catch { return null; } }).filter(Boolean); }
+async function renderTakes() {
+  const tab = (k, l) => `<button class="chip ${S.tab === k ? 'on' : ''}" data-t="${k}" role="tab" aria-selected="${S.tab === k}">${l}</button>`;
+  $app.innerHTML = `<div class="screen" id="takesv">${topbar('MY TAKES')}
+    <div class="chips2" role="tablist">${tab('drafts', 'Drafts')}${tab('locked', 'Locked')}${tab('archived', 'Archived')}</div>
+    <div class="tlist" id="tl"><p class="sub2">Loading…</p></div></div>`;
+  document.getElementById('tback').onclick = backHome;
+  $app.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { S.tab = b.dataset.t; renderTakes(); });
+  const box = document.getElementById('tl');
+  if (S.tab === 'drafts') {
+    const ds = drafts();
+    box.innerHTML = ds.length ? ds.map(d => `<article class="trow"><b class="d">${esc(d.name)}</b><span class="tc">${esc(claimOf(d.w))}${d.remix ? ' · remix of @' + esc(d.remix.by) : ''}</span>
+      <div class="tmeta"><span>DRAFT</span><span>${fmtDate(d.at)}</span></div><div class="tact"><button data-open="${d.id}">Continue</button><button data-del="${d.id}">Delete</button></div></article>`).join('')
+      : '<p class="sub2">No drafts. Every pundit starts with a blank page.</p>';
+    box.onclick = e => { const o = e.target.closest('[data-open]'), x = e.target.closest('[data-del]');
+      if (o) openDraft(drafts().find(d => d.id === o.dataset.open)); else if (x) { dropDraft(x.dataset.del); toast('Draft deleted.'); renderTakes(); } };
+    return;
+  }
+  let list, arch = new Set(), offline = false;
+  if (Cloud.on) { try { [list, arch] = await Promise.all([Cloud.mine(), Cloud.archivedIds()]); } catch { list = localTakes(); offline = true; } } else { list = localTakes(); offline = true; }
+  if (S.screen !== 'takes' || S.tab === 'drafts') return;
+  const want = S.tab === 'archived';
+  const rows = list.filter(t => !want ? !arch.has(t.sid) : arch.has(t.sid));
+  const shared = new Map(); await Promise.all(rows.filter(t => t.sid && Date.now() - Date.parse(t.at) < UNDO_MS && !want).map(async t => shared.set(t.sid, await Cloud.isShared(t.sid))));
+  if (S.screen !== 'takes') return;
+  const act = t => {
+    if (offline || !t.sid) return '';
+    if (want) return `<button data-unarch="${t.sid}">Un-archive</button>`;
+    const left = UNDO_MS - (Date.now() - Date.parse(t.at));
+    if (left > 0) return shared.get(t.sid) ? `<span class="tnote">Shared, so locked for good. Archive opens in <b data-until="${Date.parse(t.at) + UNDO_MS}">${mmss(left)}</b></span>` : `<button data-undo="${t.sid}">Undo · <b data-until="${Date.parse(t.at) + UNDO_MS}">${mmss(left)}</b></button>`;
+    return `<button data-arch="${t.sid}">Archive</button>`;
+  };
+  box.innerHTML = (offline ? '<p class="sub2">Showing takes saved on this device only.</p>' : '') + (rows.length ? rows.map(t => { ROWS.set(t.sid || t.id, t); return `<article class="trow"><a class="tmain" href="${t.sid ? '#t=' + esc(t.sid) : linkHash(t)}"><b class="d">${esc(t.name)}</b><span>${esc(t.claim)}</span></a>
+      <div class="tmeta"><span>${want ? 'ARCHIVED' : 'LOCKED IN'}</span><span>${fmtDate(t.at)}</span>${t.counterOf ? '<span class="duelt">DUEL</span>' : ''}${t.remix ? `<span>REMIX OF @${esc(t.remix.by)}</span>` : ''}</div>
+      ${want ? '<div class="tverd">Still counts in your record. Its link still works.</div>' : ''}<div class="tact">${act(t)}</div></article>`; }).join('')
+    : `<p class="sub2">${want ? 'Nothing archived. Archiving hides a take from this list but never from your record.' : 'Nothing locked in yet. Go settle a debate.'}</p>`);
+  const tick = () => { let live = false; box.querySelectorAll('[data-until]').forEach(n => { const l = +n.dataset.until - Date.now(); if (l <= 0) live = true; else n.textContent = mmss(l); }); if (live) { clearInterval(S.tick); renderTakes(); } };
+  if (box.querySelector('[data-until]')) S.tick = setInterval(tick, 1000);
+  box.onclick = async e => {
+    const u = e.target.closest('[data-undo]'), a = e.target.closest('[data-arch]'), n = e.target.closest('[data-unarch]');
+    try {
+      if (u) { const rc = ROWS.get(u.dataset.undo); await Cloud.undo(rc.sid); doUndoLocal(rc); S.tab = 'drafts'; toast('Back in your drafts. Nothing was posted.'); renderTakes(); }
+      else if (a) { if (await confirmSheet('Archive this take?', 'It leaves this list, but it still counts in your track record and on leaderboards, its link keeps working (marked ARCHIVED) and any Duel stays. You can un-archive it any time. Locked takes are never deleted.', 'ARCHIVE IT')) { await Cloud.archive(a.dataset.arch); feed = null; toast('Archived. Still on the record.'); renderTakes(); } }
+      else if (n) { await Cloud.unarchive(n.dataset.unarch); feed = null; toast('Back on your list.'); renderTakes(); }
+    } catch (err) { toast(err && err.message ? err.message : 'That did not go through. Try again.'); }
+  };
+}
+// After a server Undo: forget the take on this device and keep its formula as a draft.
+function doUndoLocal(rc) {
+  lsSet('sl_takes', lsGet('sl_takes', []).filter(e => { try { return b64d(e).sid !== rc.sid; } catch { return true; } }));
+  const d = rcToDraft(rc); const list = drafts(); list.unshift(d); lsSet('sl_drafts', list.slice(0, 30)); feed = null; return d;
+}
+
+// ---------- PLAYER PAGES ----------
+function openPlayer(id) { S.pid = id; S.backTo = S.screen === 'player' ? S.backTo : S.screen; history.pushState(null, '', '#p=' + id); setScreen('player'); }
+function stance(rc, p) {
+  if (rc.cmp && rc.cmp.includes(p.id)) { const o = BYID.get(rc.cmp.find(i => i !== p.id)); return !o || score(p, rc.w) >= score(o, rc.w) ? 1 : -1; }
+  return rc.top.some(t => t[0] === p.n && t[1] === p.t) ? 1 : 0;
+}
+async function renderPlayer() {
+  const p = BYID.get(S.pid); if (!p) { backHome(); return; }
+  const team = DATA.teams[p.t], c = team.c;
+  $app.innerHTML = `<div class="screen" id="plv">
+    <div class="kit plhead ${isLight(c) ? 'dark' : ''}" style="${kitStyle(c)}"><button class="tback" id="tback" style="${isLight(c) ? 'color:var(--night)' : ''}">← BACK</button>
+      <span><span class="tag">${esc(team.n.toUpperCase())} · ${POS[p.p].toUpperCase()}</span><span class="nm d" style="${nmFs(p.n, 1)}">${esc(p.n)}</span></span></div>
+    <div class="plstats"><span><b>${p.m}</b> min</span>${p.m < DEF_THR ? '<span class="ss2">SMALL SAMPLE</span>' : ''}<span id="plrate"></span></div>
+    <div class="plact"><button class="pill white d" id="start">START A TAKE ON HIM</button></div>
+    <div class="tlist" id="plt"><p class="sub2">Loading the takes…</p></div></div>`;
+  document.getElementById('tback').onclick = () => { history.replaceState(null, '', location.pathname); setScreen(S.backTo && S.backTo !== 'player' ? S.backTo : 'home'); };
+  document.getElementById('start').onclick = () => {
+    const base = ranked(defaults(), DEF_THR).map(x => x[0]), i = base.findIndex(x => x.id === p.id);
+    const rival = base.filter(x => x.id !== p.id && x.p === p.p).sort((x, y) => Math.abs(base.indexOf(x) - i) - Math.abs(base.indexOf(y) - i))[0] || base.find(x => x.id !== p.id);
+    S.a = p.id; S.b = rival.id; history.replaceState(null, '', location.pathname); setScreen('pair');
+  };
+  const box = document.getElementById('plt');
+  if (!Cloud.on) { box.innerHTML = '<p class="sub2">Takes live on the server, which isn’t set up yet.</p>'; return; }
+  let rows; try { rows = await Cloud.about(p.id, p.n); } catch { box.innerHTML = '<p class="sub2">Couldn’t reach the server. Try again in a moment.</p>'; return; }
+  if (S.screen !== 'player' || S.pid !== p.id) return;
+  const yes = [], no = []; rows.forEach(rc => { const s = stance(rc, p); if (s > 0) yes.push(rc); else if (s < 0) no.push(rc); });
+  const top = rows.filter(rc => rc.top[0][0] === p.n && rc.top[0][1] === p.t).length;
+  document.getElementById('plrate').innerHTML = `<b>${top}</b> take${top === 1 ? '' : 's'} rate him #1`;
+  const sec = (h, l, e) => `<h3 class="d sech">${h} <small>${l.length}</small></h3>${l.length ? l.map(rc => takeRow(rc)).join('') : `<p class="sub2">${e}</p>`}`;
+  box.innerHTML = sec('BACKING HIM', yes, 'Nobody has gone to bat for him yet.') + sec('AGAINST', no, 'Nobody has taken him on yet.');
+  bindRows(box);
+}
+
 // ---------- boot ----------
 const snapCache = {};
 function loadSnaps(season) {
@@ -535,16 +827,7 @@ async function fillDuel(rc) {
     const pairs = rc.counterOf ? [[await Cloud.get(rc.counterOf), rc]] : (await Cloud.counters(rc.sid)).map(c => [rc, c]);
     if (S.receipt !== rc) return;
     if (!pairs.length || !pairs[0][0]) { el.innerHTML = rc.counterOf ? '' : '<div class="d dh">DUELS</div><p class="dn">No rivals yet. Hit Counter it and take them on.</p>'; return; }
-    const snaps = await loadSnaps(rc.season);
-    const side = t => { const g = Grade.grade(DIALS, t, snaps); const done = g.endGw && !g.tooEarly;
-      return { t, g, done, sc: done && g.beats != null ? g.beats : null, line: g.error ? 'No data' : !g.endGw ? 'Too early' : `${g.oracleText} vs ${g.baselineText}` }; };
-    const cell = (x, win) => `<a class="dside${win ? ' win' : ''}" href="#t=${esc(x.t.sid)}"><b class="d">${esc(x.t.name.toUpperCase())}</b><span>@${esc(x.t.by)}</span><span>#1 ${esc(x.t.top[0][0])}</span><span>${esc(x.line)}</span>${x.g.hindsight && x.done ? '<i>Hindsight, not counted</i>' : ''}</a>`;
-    el.innerHTML = '<div class="d dh">' + (rc.counterOf ? 'DUEL' : 'DUELS') + '</div>' + pairs.slice(0, 5).map(([p, c]) => {
-      const a = side(p), b = side(c), both = a.sc != null && b.sc != null && a.g.counts && b.g.counts;
-      const win = both && a.sc !== b.sc ? (a.sc > b.sc ? 'a' : 'b') : null;
-      const state = !both ? (a.done && b.done ? 'Graded on past weeks, so no winner' : 'Open. Settles when both have 3+ weeks of live data') : win ? `@${esc((win === 'a' ? a : b).t.by)} is ahead` : 'Level';
-      return `<div class="duelc"><div class="dgrid">${cell(a, win === 'a')}<span class="vs d">VS</span>${cell(b, win === 'b')}</div><div class="dst">${state}. Hit rate is shown next to each one's plain baseline.</div></div>`;
-    }).join('');
+    el.innerHTML = '<div class="d dh">' + (rc.counterOf ? 'DUEL' : 'DUELS') + '</div>' + duelCards(pairs.slice(0, 5), await loadSnaps(rc.season));
   } catch { el.innerHTML = ''; }
 }
 async function fillRecord(rc) {
@@ -565,14 +848,16 @@ async function route() {
   }
   const m = location.hash.match(/^#r=(.+)$/);
   if (m) { try { S.receipt = b64d(m[1]); setScreen('receipt'); return; } catch { toast("That Receipt link is mangled. Even Route One football doesn't do that."); } }
-  if (S.screen === 'receipt') { S.receipt = null; S.screen = 'home'; }
+  const pm = location.hash.match(/^#p=(\d+)$/);
+  if (pm && BYID.get(+pm[1])) { S.pid = +pm[1]; S.backTo = S.backTo || 'home'; setScreen('player'); return; }
+  if (S.screen === 'receipt' || S.screen === 'player') { S.receipt = null; S.screen = 'home'; }
   render();
 }
 async function boot() {
   try {
     DATA = await (await fetch('data.json', { cache:'no-cache' })).json();
   } catch { $app.innerHTML = '<div class="screen center" style="justify-content:center;padding:24px"><div class="d" style="font-size:44px">STAT SHEET MISSING</div><p>The data would not load. Refresh, or try again in a minute.</p></div>'; return; }
-  DATA.players.forEach(p => BYID.set(p.id, p));
+  DATA.players.forEach(p => { BYID.set(p.id, p); BYNAME.set(p.n + '|' + p.t, p.id); });
   buildScales();
   [S.a, S.b] = hotPair().map(p => p.id);
   window.addEventListener('hashchange', route);

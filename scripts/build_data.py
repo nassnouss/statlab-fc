@@ -39,7 +39,15 @@ for p in players:
     out.append({"id": p["id"], "n": p["web_name"], "fn": p["first_name"], "ln": p["second_name"],
       "t": tm[p["team"]]["s"], "p": p["element_type"], "m": int(t.get("minutes", 0)),
       "s": {k: round(t.get(k, 0.0), 2) for k in STATS}})
-doc = {"season": season, "gw": last_gw, "updated": datetime.date.today().isoformat(),
+# The round's next fixture (or, with none left, the last one played) for the Home screen.
+now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+fixes = [f for f in get("fixtures/") if f.get("kickoff_time") and f.get("event")]
+up = sorted((f for f in fixes if not f["finished"] and f["kickoff_time"] > now), key=lambda f: f["kickoff_time"])
+done = sorted((f for f in fixes if f["finished"]), key=lambda f: f["kickoff_time"])
+pick = up[0] if up else (done[-1] if done else None)
+fx = {"gw": pick["event"], "h": tm[pick["team_h"]]["s"], "a": tm[pick["team_a"]]["s"], "ko": pick["kickoff_time"], "fin": bool(pick["finished"]),
+      "hs": pick["team_h_score"], "as": pick["team_a_score"]} if pick else None
+doc = {"season": season, "gw": last_gw, "updated": datetime.date.today().isoformat(), "fx": fx,
        "source": "Official Fantasy Premier League API", "teams": {v["s"]: v for v in tm.values()}, "players": out}
 json.dump(doc, open("data.json", "w"), separators=(",", ":"), ensure_ascii=False)
 print(len(out), "players, MW", doc["gw"])
