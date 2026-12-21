@@ -26,6 +26,10 @@ create policy "claim your own handle" on public.profiles for insert to authentic
 create policy "takes are public" on public.takes for select using (true);
 create policy "lock your own take" on public.takes for insert to authenticated with check (user_id = auth.uid());
 revoke update, delete, truncate on public.profiles, public.takes from anon, authenticated;
+-- Explicit grants, so this works whether or not the project exposes new tables automatically.
+grant usage on schema public to anon, authenticated;
+grant select on public.profiles, public.takes to anon, authenticated;
+grant insert on public.profiles, public.takes to authenticated;
 
 -- The server stamps who and when, so a take's lock-in time can't be faked from the browser.
 create function public.stamp_take() returns trigger language plpgsql security definer set search_path = '' as $$
