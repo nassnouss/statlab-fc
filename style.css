@@ -145,3 +145,5 @@ input[type=range]::-moz-range-thumb{width:30px;height:30px;border:0;border-radiu
 .rph{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
 .rpr{padding:8px 10px;background:rgba(255,255,255,.06);border-radius:8px;font-variant-numeric:tabular-nums}
 .rpr .win{color:var(--lime);font-weight:700}
+.rpd summary{list-style:none;cursor:pointer}.rpd summary::-webkit-details-marker{display:none}
+.rpl{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:8px 10px 4px;font-size:12px;line-height:1.55;color:var(--mute)}.rpl b{color:#fff}

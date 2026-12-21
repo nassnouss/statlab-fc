@@ -56,7 +56,7 @@ function grade(dials, rc, snaps) {
   const endSnap = later[later.length - 1];
   const weeks = endSnap ? endSnap.gw - rc.gw : 0;
   const lock = lockIn(dials, rc, lockSnap);
-  const out = { outcome, outcomeLabel: OUTCOMES[outcome].label, window: win, weeks, lockGw: rc.gw, endGw: endSnap ? endSnap.gw : null, top: lock.top, hidden: lock.hidden };
+  const out = { outcome, outcomeLabel: OUTCOMES[outcome].label, window: win, weeks, lockGw: rc.gw, endGw: endSnap ? endSnap.gw : null, top: lock.top, baseTop: lock.baseTop, hidden: lock.hidden };
   const hindsight = !endSnap || later.some(s => s.backfilled || (rc.at && s.updated < rc.at.slice(0, 10)));
   out.hindsight = hindsight;
   out.counts = !!endSnap && !hindsight;
@@ -81,7 +81,7 @@ function replay(dials, rc, snaps) {
     const r = grade(dials, { ...rc, gw: s.gw, thr: Math.round(rc.thr / (rc.gw || s.gw) * s.gw), at: null }, snaps);
     if (r.error || !r.endGw || r.tooEarly) continue;
     rows.push({ lockGw: s.gw, endGw: r.endGw, weeks: r.weeks, oracleText: r.oracleText, baselineText: r.baselineText, scoutText: r.scoutText,
-      oracle: r.oracle, baseline: r.baseline, beats: r.beats, stamp: 'HINDSIGHT', counts: false });
+      oracle: r.oracle, baseline: r.baseline, top: r.top, baseTop: r.baseTop, beats: r.beats, stamp: 'HINDSIGHT', counts: false });
   }
   return rows;
 }
