@@ -64,7 +64,7 @@ function gradePicks(picks, lock, lockSnap, endSnap, outcome) {
 function grade(dials, rc, snaps) {
   const win = rc.window || WINDOW_DEFAULT, outcome = rc.outcome || 'gc90';
   const lockSnap = snaps.find(s => s.gw === rc.gw);
-  if (!lockSnap) return { error: 'No snapshot for GW' + rc.gw };
+  if (!lockSnap) return { error: 'No snapshot for MW' + rc.gw };
   const later = snaps.filter(s => s.gw > rc.gw && s.gw <= rc.gw + win);
   const endSnap = later[later.length - 1];
   const weeks = endSnap ? endSnap.gw - rc.gw : 0;

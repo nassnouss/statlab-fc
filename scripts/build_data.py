@@ -1,18 +1,23 @@
 #!/usr/bin/env python3
-"""Build data.json (The Stat Sheet) from the vaastav/Fantasy-Premier-League CSV mirror.
-Usage: python3 scripts/build_data.py [season=2026-27]   (run weekly)"""
-import csv, io, json, os, sys, urllib.request, datetime
+"""Build data.json (The Stat Sheet) + matchweek snapshots from the official FPL API (free, hobby use).
+The vaastav CSV mirror lagged weeks behind, so totals are summed from per-matchweek /event/N/live/ data instead.
+Usage: python3 scripts/build_data.py [season=2026-27]   (run weekly; fills any missing finished matchweeks)"""
+import json, os, sys, time, urllib.request, datetime
 season = sys.argv[1] if len(sys.argv) > 1 else "2026-27"
-B = f"https://raw.githubusercontent.com/vaastav/Fantasy-Premier-League/master/data/{season}/"
-def get(f):
-    return list(csv.DictReader(io.StringIO(urllib.request.urlopen(B + f).read().decode("utf-8"))))
-players, teams, fixtures = get("players_raw.csv"), get("teams.csv"), get("fixtures.csv")
-# last fully finished gameweek (every fixture of that event finished); partial GWs are not snapshotted
-by_gw = {}
-for f in fixtures:
-    if f["event"]: by_gw.setdefault(int(f["event"]), []).append(f["finished"] == "True")
-done = [g for g, fs in sorted(by_gw.items()) if all(fs)]
-last_gw = max(done) if done else 0
+API = "https://fantasy.premierleague.com/api/"
+def get(path):
+    for i in range(4):
+        try:
+            req = urllib.request.Request(API + path, headers={"User-Agent": "statlab-fc/1.0"})
+            return json.load(urllib.request.urlopen(req, timeout=60))
+        except Exception as e:
+            if i == 3: raise
+            time.sleep(2 * (i + 1))
+boot = get("bootstrap-static/")
+players, teams = boot["elements"], boot["teams"]
+# last fully finished matchweek (the API's own "finished" flag); the in-progress matchweek is never snapshotted
+fin = [e["id"] for e in boot["events"] if e["finished"]]
+last_gw = max(fin) if fin else 0
 # kit colours: [main, text-on-main-is-dark?]
 KIT = {"ARS":"#E2332F","AVL":"#7B1E3A","BOU":"#D4202B","BRE":"#E4392B","BHA":"#2B6FD6","CHE":"#1E4FBF","COV":"#6FB6E8","CRY":"#1B4EA3",
 "EVE":"#2A5BC0","FUL":"#E8E8E8","HUL":"#F2A900","IPS":"#2C6FD1","LEE":"#F3E13C","LIV":"#D4202B","MCI":"#7DB8E8","MUN":"#D52B1E",
@@ -20,29 +25,34 @@ KIT = {"ARS":"#E2332F","AVL":"#7B1E3A","BOU":"#D4202B","BRE":"#E4392B","BHA":"#2
 tm = {int(t["id"]): {"s": t["short_name"], "n": t["name"], "c": KIT.get(t["short_name"], "#888888")} for t in teams}
 STATS = ["goals_scored","assists","expected_goals","expected_assists","tackles","clearances_blocks_interceptions",
  "recoveries","defensive_contribution","clean_sheets","saves","bonus","creativity","threat","influence"]
+# cumulative season totals as of the end of each finished matchweek, summed from per-matchweek live data
+tot, cum = {}, {}
+for gw in range(1, last_gw + 1):
+    for e in get(f"event/{gw}/live/")["elements"]:
+        st, t = e["stats"], tot.setdefault(e["id"], {k: 0.0 for k in ["minutes"] + STATS})
+        for k in t: t[k] += float(st.get(k) or 0)
+    cum[gw] = {i: dict(v) for i, v in tot.items()}
 out = []
 for p in players:
-    m = int(p["minutes"])
-    if p.get("removed") == "True": continue
-    out.append({"id": int(p["id"]), "n": p["web_name"], "fn": p["first_name"], "ln": p["second_name"],
-      "t": tm[int(p["team"])]["s"], "p": int(p["element_type"]), "m": m,
-      "s": {k: float(p[k]) for k in STATS}})
-maxm = max(p["m"] for p in out)
+    if p.get("removed"): continue
+    t = tot.get(p["id"], {})
+    out.append({"id": p["id"], "n": p["web_name"], "fn": p["first_name"], "ln": p["second_name"],
+      "t": tm[p["team"]]["s"], "p": p["element_type"], "m": int(t.get("minutes", 0)),
+      "s": {k: round(t.get(k, 0.0), 2) for k in STATS}})
 doc = {"season": season, "gw": last_gw, "updated": datetime.date.today().isoformat(),
-       "source": "Fantasy Premier League via vaastav/Fantasy-Premier-League", "teams": {v["s"]: v for v in tm.values()}, "players": out}
+       "source": "Official Fantasy Premier League API", "teams": {v["s"]: v for v in tm.values()}, "players": out}
 json.dump(doc, open("data.json", "w"), separators=(",", ":"), ensure_ascii=False)
-print(len(out), "players, GW", doc["gw"])
-# Weekly snapshot for Oracle/Scout grading: cumulative season totals as of the end of GW n.
-# A grading window is the difference between two snapshots. Written once per GW, never overwritten.
-if last_gw:
-    d = os.path.join("snapshots", season); os.makedirs(d, exist_ok=True)
-    path = os.path.join(d, f"gw{last_gw:02d}.json")
-    if os.path.exists(path):
-        print("snapshot exists, skipped:", path)
-    else:
-        snap = {"season": season, "gw": last_gw, "updated": doc["updated"], "cols": ["id", "pos", "team", "min"] + STATS,
-                "rows": [[p["id"], p["p"], p["t"], p["m"]] + [p["s"][k] for k in STATS] for p in out]}
-        json.dump(snap, open(path, "w"), separators=(",", ":"))
-        idx = sorted(f[:-5] for f in os.listdir(d) if f.startswith("gw") and f.endswith(".json"))
-        json.dump({"season": season, "snapshots": idx}, open(os.path.join(d, "index.json"), "w"))
-        print("wrote", path)
+print(len(out), "players, MW", doc["gw"])
+# Snapshots for Oracle/Scout grading. A window is the difference between two snapshots. Never overwritten.
+# Matchweeks older than the latest finished one are flagged backfilled (HINDSIGHT): they were not locked in advance.
+d = os.path.join("snapshots", season); os.makedirs(d, exist_ok=True)
+ids = {p["id"]: p for p in out}
+for gw in range(1, last_gw + 1):
+    path = os.path.join(d, f"gw{gw:02d}.json")
+    if os.path.exists(path): continue
+    snap = {"season": season, "gw": gw, "updated": doc["updated"], "cols": ["id", "pos", "team", "min"] + STATS,
+            "rows": [[i, ids[i]["p"], ids[i]["t"], int(v["minutes"])] + [round(v[k], 2) for k in STATS] for i, v in sorted(cum[gw].items()) if i in ids]}
+    if gw < last_gw: snap["backfilled"] = True
+    json.dump(snap, open(path, "w"), separators=(",", ":")); print("wrote", path)
+idx = sorted(f[:-5] for f in os.listdir(d) if f.startswith("gw") and f.endswith(".json"))
+json.dump({"season": season, "snapshots": idx}, open(os.path.join(d, "index.json"), "w"))

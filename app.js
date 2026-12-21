@@ -138,7 +138,7 @@ function renderHome() {
   $app.innerHTML = `
   <div class="screen" id="home">
     <button class="kit half ${isLight(ca)?'dark':''}" style="${kitStyle(ca)}" data-pick="a" aria-label="Change first player: ${esc(a.n)}">
-      <span class="top"><span class="d brand">STATLAB FC</span><span>HOT PAIR · GW${DATA.gw}</span></span>
+      <span class="top"><span class="d brand">STATLAB FC</span><span>HOT PAIR · MW${DATA.gw}</span></span>
       <span><span class="tag">${esc(DATA.teams[a.t].n.toUpperCase())} · ${POS[a.p].toUpperCase()} ⌄</span><span class="nm d" style="${nmFs(a.n,1)}">${esc(a.n)}</span></span>
     </button>
     <button class="kit half ${isLight(cb)?'dark':''}" style="${kitStyle(cb)};padding:104px 24px 116px" data-pick="b" aria-label="Change second player: ${esc(b.n)}">
@@ -157,7 +157,7 @@ const GUIDE = [
   ['WHO\u2019S BETTER?', 'Two players are on the pitch. Tap a kit to swap either one, then hit SETTLE IT.'],
   ['THE FLIP', 'Drag the sliders for goals, assists, tackles and more. Keep going until the order flips. The price shows what you\u2019d have to believe.'],
   ['LOCK IT IN', 'Happy with your formula? Slide the bolt all the way across, add a handle, and your take is sealed.'],
-  ['THE RECEIPT', 'Share the card. Your track record builds as weeks pass, and Replay shows how it would have done on past gameweeks.']
+  ['THE RECEIPT', 'Share the card. Your track record builds as weeks pass, and Replay shows how it would have done on past matchweeks.']
 ];
 function openGuide() {
   try { localStorage.setItem('sl_guide', '1'); } catch {}
@@ -293,8 +293,8 @@ function renderLock() {
       <div class="top"><span class="d" style="font-size:22px;letter-spacing:.02em">LOCK IT IN</span><button id="lback" style="color:var(--mute)">← back to the dials</button></div>
       <label class="namel">NAME YOUR TAKE<input type="text" id="nm" value="${esc(nm)}" maxlength="28" autocomplete="off"></label>
       <div class="chips">
-        <span>${esc(claim)}</span><span>${seasonLabel(DATA.season)} · GW${DATA.gw}</span><span>${S.thr} min+</span>
-        <span>Graded on ${OUT_SHORT[lockOutcome(S.w)]}, 4 GWs</span><span class="hl">vs ${Grade.BASELINES[lockOutcome(S.w)].label.toLowerCase()}</span>${S.counter ? `<span class="hl">DUEL vs @${esc(S.counter.by)}</span>` : ''}
+        <span>${esc(claim)}</span><span>${seasonLabel(DATA.season)} · MW${DATA.gw}</span><span>${S.thr} min+</span>
+        <span>Graded on ${OUT_SHORT[lockOutcome(S.w)]}, 4 MWs</span><span class="hl">vs ${Grade.BASELINES[lockOutcome(S.w)].label.toLowerCase()}</span>${S.counter ? `<span class="hl">DUEL vs @${esc(S.counter.by)}</span>` : ''}
         <span class="${cred.ok?'hl':'bad'}" title="${esc(cred.why)}">${cred.ok?'CREDIBLE':'SUSPICIOUS'}</span>
       </div>
       <div style="font-size:12px;color:var(--mute)">${esc(cred.why)}</div>
@@ -513,7 +513,7 @@ async function replayView(rc, pick) {
         <p><b>Outcome</b> = the scoreboard that decides if a pick did well: <select id="rpo-sel" aria-label="Outcome">${Object.entries(OUT_NAMES).map(([k,v]) => `<option value="${k}"${k===outcome?' selected':''}>${v}${auto&&k===outcome?' (auto)':''}</option>`).join('')}</select> Defensive formulas are auto-matched to clean sheets, since goals and assists are unfair to defenders.</p>
         <p>You could already see this data, so it is for fun. It never counts toward your record and is never ranked.</p></details>
       ${rows.length ? `<div class="rpt"><div class="rph"><span>Locked at → checked at</span><span>Your formula</span><span>${esc(rows[0].baselineLabel)}</span></div>${rows.map(r => { const nm = ids => ids.map((id,i) => `${i+1}. ${esc(BYID.get(id)?.n || '#'+id)}${r.oracle.hitIds.includes(id) || r.baseline.hitIds.includes(id) ? ' ✓' : ''}`).join('<br>');
-        return `<details class="rpd"><summary class="rpr"><span>GW${r.lockGw} → GW${r.endGw}</span><span class="${r.beats > 0 ? 'win' : ''}">${r.oracleText}</span><span>${r.baselineText}</span></summary>
+        return `<details class="rpd"><summary class="rpr"><span>MW${r.lockGw} → MW${r.endGw}</span><span class="${r.beats > 0 ? 'win' : ''}">${r.oracleText}</span><span>${r.baselineText}</span></summary>
         <div class="rpl"><div><b>Your Top 10</b><br>${nm(r.top)}</div><div><b>${esc(r.baselineLabel)} Top 10</b><br>${nm(r.baseTop)}</div></div></details>`; }).join('')}</div>
       <p class="rpn">Lime = your formula beat the plain list that week. "6 of 10" means 6 of 10 picks beat the median. Tap a row to see the names (✓ = beat the median).</p>` : '<p class="rpn">Too early. Not enough backfilled weeks for a fair replay.</p>'}</div>`;
   document.getElementById('rpo-sel').onchange = e => replayView(rc, e.target.value);
