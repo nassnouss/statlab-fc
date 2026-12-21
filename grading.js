@@ -9,6 +9,19 @@ const OUTCOMES = {
   minutes:{ label:'Minutes played', f: w => w.min, noMin:true },
   cs90:   { label:'Clean sheets per 90', f: w => per90(w, w.clean_sheets, 'min'), posOnly:[1,2] },
 };
+// Plain baseline for each outcome: the simple list anyone would make with no formula.
+const BASELINES = {
+  gc90:   { label:'Plain G+A',   f: p => per90(p, p.goals_scored + p.assists) },
+  xgxa90: { label:'Plain xG+xA', f: p => per90(p, p.expected_goals + p.expected_assists) },
+  minutes:{ label:'Plain minutes', f: p => p.min },
+  cs90:   { label:'Plain clean sheets', f: p => per90(p, p.clean_sheets) },
+};
+const DEFENSIVE = ['tackles','recoveries','clearances_blocks_interceptions','defensive_contribution','saves','clean_sheets'];
+/* Suggest the outcome that fits a formula: mostly defensive dials -> clean sheets, else goal contributions. */
+function suggestOutcome(w) {
+  let d = 0, t = 0; for (const [k, v] of Object.entries(w)) { t += v; if (DEFENSIVE.includes(k)) d += v; }
+  return t && d / t > .5 ? 'cs90' : 'gc90';
+}
 function per90(w, x) { return w.min > 0 ? x / w.min * 90 : 0; }
 function toPlayers(snap) { // rows -> {id,pos,team,min,<stat>...}
   return snap.rows.map(r => { const o = {}; snap.cols.forEach((c, i) => o[c] = r[i]); return o; });
@@ -27,11 +40,11 @@ function makeScorer(dials, snap, thr) {
 }
 const rank = (arr, key) => arr.map(p => [p, key(p)]).sort((a, b) => b[1] - a[1] || a[0].id - b[0].id);
 /* Lock a formula: freeze Top 10, the baseline's Top 30 and Hidden Picks from the lock-in snapshot. */
-function lockIn(dials, rc, lockSnap) {
-  const thr = rc.thr, elig = toPlayers(lockSnap).filter(p => p.min >= thr);
+function lockIn(dials, rc, lockSnap, outcome) {
+  const o = OUTCOMES[outcome || 'gc90'], thr = rc.thr, elig = toPlayers(lockSnap).filter(p => p.min >= thr && (!o.posOnly || o.posOnly.includes(p.pos)));
   const sc = makeScorer(dials, lockSnap, thr);
   const top = rank(elig, p => sc(p, rc.w)).slice(0, TOP_N).map(x => x[0].id);
-  const ga = rank(elig, p => per90(p, p.goals_scored + p.assists));
+  const ga = rank(elig, BASELINES[outcome || 'gc90'].f);
   const baseTop = ga.slice(0, TOP_N).map(x => x[0].id), base30 = new Set(ga.slice(0, HIDDEN_RANK).map(x => x[0].id));
   return { eligible: elig.map(p => p.id), top, baseTop, hidden: top.filter(id => !base30.has(id)) };
 }
@@ -55,8 +68,8 @@ function grade(dials, rc, snaps) {
   const later = snaps.filter(s => s.gw > rc.gw && s.gw <= rc.gw + win);
   const endSnap = later[later.length - 1];
   const weeks = endSnap ? endSnap.gw - rc.gw : 0;
-  const lock = lockIn(dials, rc, lockSnap);
-  const out = { outcome, outcomeLabel: OUTCOMES[outcome].label, window: win, weeks, lockGw: rc.gw, endGw: endSnap ? endSnap.gw : null, top: lock.top, baseTop: lock.baseTop, hidden: lock.hidden };
+  const lock = lockIn(dials, rc, lockSnap, outcome);
+  const out = { outcome, outcomeLabel: OUTCOMES[outcome].label, baselineLabel: BASELINES[outcome].label, window: win, weeks, lockGw: rc.gw, endGw: endSnap ? endSnap.gw : null, top: lock.top, baseTop: lock.baseTop, hidden: lock.hidden };
   const hindsight = !endSnap || later.some(s => s.backfilled || (rc.at && s.updated < rc.at.slice(0, 10)));
   out.hindsight = hindsight;
   out.counts = !!endSnap && !hindsight;
@@ -80,11 +93,11 @@ function replay(dials, rc, snaps) {
     if (!s.backfilled) continue;
     const r = grade(dials, { ...rc, gw: s.gw, thr: Math.round(rc.thr / (rc.gw || s.gw) * s.gw), at: null }, snaps);
     if (r.error || !r.endGw || r.tooEarly) continue;
-    rows.push({ lockGw: s.gw, endGw: r.endGw, weeks: r.weeks, oracleText: r.oracleText, baselineText: r.baselineText, scoutText: r.scoutText,
+    rows.push({ outcome: r.outcome, baselineLabel: r.baselineLabel, lockGw: s.gw, endGw: r.endGw, weeks: r.weeks, oracleText: r.oracleText, baselineText: r.baselineText, scoutText: r.scoutText,
       oracle: r.oracle, baseline: r.baseline, top: r.top, baseTop: r.baseTop, beats: r.beats, stamp: 'HINDSIGHT', counts: false });
   }
   return rows;
 }
-const api = { replay, grade, lockIn, gradePicks, makeScorer, OUTCOMES, CONST: { WINDOW_DEFAULT, MIN_WEEKS, MIN_PLAYERS, MIN_WINDOW_MIN, HIDDEN_RANK, TOP_N } };
+const api = { suggestOutcome, BASELINES, replay, grade, lockIn, gradePicks, makeScorer, OUTCOMES, CONST: { WINDOW_DEFAULT, MIN_WEEKS, MIN_PLAYERS, MIN_WINDOW_MIN, HIDDEN_RANK, TOP_N } };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Grade = api;
 })(typeof window !== 'undefined' ? window : globalThis);

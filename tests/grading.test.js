@@ -24,4 +24,7 @@ ok(rp.length > 0 && rp.every(x => x.stamp === 'HINDSIGHT' && x.counts === false 
 ok(rp.every(x => !('rank' in x)), 'replay: nothing ranked');
 const rpLive = G.replay(dials, { w: formulas.Default, thr: 450, gw: 10 }, live);
 ok(rpLive.every(x => x.lockGw <= 6), 'replay: only backfilled weeks are replayed');
+ok(G.suggestOutcome(formulas['Ball-Winner']) === 'cs90' && G.suggestOutcome(formulas.Finisher) === 'gc90', 'outcome auto-pick: defensive formula -> clean sheets, attacking -> G+A');
+const rcs = G.replay(dials, { w: formulas['Ball-Winner'], thr: 450, gw: 10, outcome: 'cs90' }, snaps);
+ok(rcs.length > 0 && rcs.every(x => x.baselineLabel === 'Plain clean sheets' && x.stamp === 'HINDSIGHT' && !x.counts), 'clean-sheet replay uses a clean-sheet baseline, still HINDSIGHT');
 process.exit(fail ? 1 : 0);
