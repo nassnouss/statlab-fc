@@ -102,17 +102,12 @@ function priceText(a, b) {
     : `${head}, you have to value a <b class="l">${d.unit} at just ${fmt}×</b> a ${ref.unit}.`;
 }
 
-// ---------- hot pair ----------
-function hotPair() {
-  const r = ranked(defaults(), DEF_THR).slice(0, 16);
-  let best = null;
-  for (let i = 1; i < r.length - 1; i++) {
-    const [x, y] = [r[i], r[i+1]];
-    if (x[0].t === y[0].t) continue;
-    const gap = x[1] - y[1];
-    if (!best || gap < best.gap) best = { gap, a:x[0], b:y[0] };
-  }
-  return best ? [best.a, best.b] : [r[0][0], r[1][0]];
+// ---------- the debate: a new pair every time (debate.js decides who can face who) ----------
+function newPair() {
+  const saved = lsGet('sl_pairs', []), seen = Array.isArray(saved) ? saved.filter(k => /^\d+-\d+$/.test(k)) : [];
+  const [a, b] = Debate.pick(DATA.players, seen) || DATA.players;
+  lsSet('sl_pairs', Debate.remember(seen, a, b));
+  return [a, b];
 }
 
 // ---------- helpers ----------
@@ -147,12 +142,13 @@ function renderPair() {
     </button>
     <button class="d brand ${isLight(ca)?'dark':''}" id="tohome" aria-label="Back to Home">← STATLAB FC</button>
     <div class="stampv d" style="top:50%">WHO'S BETTER?</div>
-    <div class="actions"><button class="howbtn" id="how" aria-haspopup="dialog"><b>?</b> HOW IT WORKS · 4 STEPS</button><button class="pill lime d" id="settle" style="background:var(--night)">SETTLE IT <span style="font-family:system-ui">→</span></button></div>
+    <div class="actions"><div class="howrow"><button class="howbtn" id="how" aria-haspopup="dialog"><b>?</b> HOW IT WORKS</button><button class="howbtn" id="newpair"><b aria-hidden="true">↻</b> NEW PAIR</button></div><button class="pill lime d" id="settle" style="background:var(--night)">SETTLE IT <span style="font-family:system-ui">→</span></button></div>
   </div>`;
   $app.querySelectorAll('[data-pick]').forEach(el => el.onclick = () => openPicker(el.dataset.pick));
   document.getElementById('settle').onclick = startFlip;
   document.getElementById('tohome').onclick = () => setScreen('home');
   document.getElementById('how').onclick = openGuide;
+  document.getElementById('newpair').onclick = () => { [S.a, S.b] = newPair().map(p => p.id); renderPair(); document.getElementById('newpair').focus({ preventScroll:true }); };
   if (!localStorage.getItem('sl_guide')) setTimeout(openGuide, 700);
 }
 
@@ -606,7 +602,7 @@ function fixtureLine() {
   return `NEXT UP · ${n(f.h)} v ${n(f.a)} · ${d.toLocaleDateString('en-GB', { weekday:'short', day:'numeric', month:'short' })}, ${d.toLocaleTimeString('en-GB', { hour:'2-digit', minute:'2-digit' })}`;
 }
 function renderHome() {
-  const [ha, hb] = hotPair();
+  const [ha, hb] = newPair();
   const nd = drafts().length;
   const returning = !!(localStorage.getItem('sl_handle') || nd);
   const door = (go, title, sub, cls = '') => `<button class="door ${cls}" data-go="${go}"><span class="d dn">${title}</span><span class="ds" id="ds-${go}">${sub}</span><span class="arr" aria-hidden="true">→</span></button>`;
@@ -1141,7 +1137,7 @@ async function boot() {
   } catch { $app.innerHTML = '<div class="screen center" style="justify-content:center;padding:24px"><div class="d" style="font-size:44px">STAT SHEET MISSING</div><p>The data would not load. Refresh, or try again in a minute.</p></div>'; return; }
   DATA.players.forEach(p => { BYID.set(p.id, p); BYNAME.set(p.n + '|' + p.t, p.id); });
   buildScales();
-  [S.a, S.b] = hotPair().map(p => p.id);
+  [S.a, S.b] = (Debate.pick(DATA.players) || DATA.players).slice(0, 2).map(p => p.id);  // a starting point; Home draws its own
   window.addEventListener('hashchange', route);
   window.addEventListener('popstate', route);
   route();

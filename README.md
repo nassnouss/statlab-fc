@@ -19,6 +19,12 @@ Commit `data.json`. Receipts store their own Top 5, so old links keep working.
 - Flip price compares weights in real units (weight ÷ scale), so "a tackle at 0.10× a goal" is a true exchange rate.
 - Receipts live in the URL hash (`#r=...`), no backend. Handle and your takes are saved in localStorage.
 
+## Settle a debate
+`debate.js` draws a new pair on every visit to Home and on every tap of NEW PAIR. Both players share a position, are regular starters at
+different clubs, and are close in style (per-90 xG, xA, creativity, tackles, recoveries, blocks), so full-backs meet full-backs and wingers
+meet wingers. Each leads on at least one opening dial, so the order can flip. The last 60 pairs are remembered on the device and don't come
+straight back. Test: `node tests/debate.test.js`.
+
 ## Not built yet
 Graveyard, Sandbox CSV, weekly table (parked until grading is real).
 
