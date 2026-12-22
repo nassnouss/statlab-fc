@@ -590,9 +590,16 @@ function loadFeed(force) {
 }
 
 // ---------- HOME (SPEC 8) ----------
-const mwNow = () => DATA.fx ? DATA.fx.gw : DATA.gw + 1;
+// data.json is only rebuilt weekly, so the next fixture is picked here, by the clock, from every fixture still to come.
+function nextFixture(now = Date.now()) {
+  const u = (DATA.up || []).find(f => Date.parse(f[3]) > now);
+  if (u) return { gw:u[0], h:u[1], a:u[2], ko:u[3] };
+  const f = DATA.fx;
+  return f && (f.fin || Date.parse(f.ko) > now) ? f : null;
+}
+const mwNow = () => { const f = nextFixture(); return f ? f.gw : DATA.fx ? DATA.fx.gw : DATA.gw + 1; };
 function fixtureLine() {
-  const f = DATA.fx, n = s => (DATA.teams[s] || {}).n || s;
+  const f = nextFixture(), n = s => (DATA.teams[s] || {}).n || s;
   if (!f) return `MW${DATA.gw} is in the books`;
   if (f.fin) return `FULL TIME · ${n(f.h)} ${f.hs}–${f.as} ${n(f.a)}`;
   const d = new Date(f.ko);

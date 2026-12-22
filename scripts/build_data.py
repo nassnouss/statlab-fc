@@ -48,7 +48,9 @@ done = sorted((f for f in fixes if f["finished"]), key=lambda f: f["kickoff_time
 pick = up[0] if up else (done[-1] if done else None)
 fx = {"gw": pick["event"], "h": tm[pick["team_h"]]["s"], "a": tm[pick["team_a"]]["s"], "ko": pick["kickoff_time"], "fin": bool(pick["finished"]),
       "hs": pick["team_h_score"], "as": pick["team_a_score"]} if pick else None
-doc = {"season": season, "gw": last_gw, "updated": datetime.date.today().isoformat(), "fx": fx,
+# Every fixture still to come, so the page can move on to the next one by the visitor's clock between updates.
+upcoming = [[f["event"], tm[f["team_h"]]["s"], tm[f["team_a"]]["s"], f["kickoff_time"]] for f in up]
+doc = {"season": season, "gw": last_gw, "updated": datetime.date.today().isoformat(), "fx": fx, "up": upcoming,
        "source": "Official Fantasy Premier League API", "teams": {v["s"]: v for v in tm.values()}, "players": out}
 json.dump(doc, open("data.json", "w"), separators=(",", ":"), ensure_ascii=False)
 print(len(out), "players, MW", doc["gw"])
