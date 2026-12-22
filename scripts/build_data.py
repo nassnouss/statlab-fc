@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build data.json (The Stat Sheet) + matchweek snapshots from the official FPL API (free, hobby use).
 The vaastav CSV mirror lagged weeks behind, so totals are summed from per-matchweek /event/N/live/ data instead.
-Usage: python3 scripts/build_data.py [season=2026-27]   (run weekly; fills any missing finished matchweeks)"""
+Usage: python3 scripts/build_data.py [season=2026-27]   (run daily; fills any missing finished matchweeks)"""
 import json, os, sys, time, urllib.request, datetime
 from concurrent.futures import ThreadPoolExecutor
 season = sys.argv[1] if len(sys.argv) > 1 else "2026-27"

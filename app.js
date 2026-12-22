@@ -590,7 +590,7 @@ function loadFeed(force) {
 }
 
 // ---------- HOME (SPEC 8) ----------
-// data.json is only rebuilt weekly, so the next fixture is picked here, by the clock, from every fixture still to come.
+// data.json is only rebuilt once a day, so the next fixture is picked here, by the clock, from every fixture still to come.
 function nextFixture(now = Date.now()) {
   const u = (DATA.up || []).find(f => Date.parse(f[3]) > now);
   if (u) return { gw:u[0], h:u[1], a:u[2], ko:u[3] };

@@ -9,7 +9,7 @@ Static site, no build step, $0 hosting. Who's better → The Flip → Lock it in
 Push this folder to a GitHub repo, then either enable GitHub Pages (root) or connect it to Cloudflare Pages
 (no build command, output dir `/`).
 
-## Weekly Stat Sheet update
+## Daily Stat Sheet update
     python3 scripts/build_data.py 2026-27   # pulls vaastav/Fantasy-Premier-League CSVs, writes data.json
 Commit `data.json`. Receipts store their own Top 5, so old links keep working.
 
@@ -22,10 +22,10 @@ Commit `data.json`. Receipts store their own Top 5, so old links keep working.
 ## Not built yet
 Graveyard, Sandbox CSV, weekly table (parked until grading is real).
 
-## Weekly snapshots (for Oracle/Scout grading)
+## Matchweek snapshots (for Oracle/Scout grading)
 `scripts/build_data.py` also writes `snapshots/<season>/gwNN.json` (cumulative totals after a fully finished matchweek,
 columns-plus-rows format, never overwritten) and `index.json`. A grading window = later snapshot minus earlier one.
-A GitHub Action (`.github/workflows/weekly-data.yml`) runs it every Monday and commits; you can also run it from the Actions tab.
+A GitHub Action (`.github/workflows/weekly-data.yml`) runs it every day and commits; you can also run it from the Actions tab.
 
 ## Grading (Oracle + Scout)
 `grading.js` (`Grade.grade(dials, receipt, snapshots)`) grades a locked formula's Top 10 over the next 4 MWs vs the median player in the same position (outcome: G+A per 90 by default), next to a plain G+A per 90 baseline that picks as many players from each position as the formula did. Scout = Top-10 picks outside the baseline's Top 30. Under 3 graded weeks or 8 graded players (Scout: 3 graded Hidden Picks) shows "Too early"; results show "7 of 10". Any window touching a `"backfilled": true` snapshot, or data that predates lock-in, is stamped HINDSIGHT and never counted. Test: `node tests/grading.test.js`.
@@ -47,7 +47,7 @@ Run `supabase/home.sql` once (after `setup.sql` and `duels.sql`). It adds `take_
 ## The metric lab (SPEC v0.3 step 3, FPL data only)
 - `matches/<season>.json`: one row per player per match he played (minutes, starts, points, goals, assists, xG, xA, tackles, cbi,
   recoveries, defcon, saves, BPS, ICT…, plus home/away and the fixture's score), price and ownership per Matchweek, and finished fixtures.
-  Written weekly by `scripts/build_data.py` from the official FPL API. `snapshots/<season>/index.json` now carries each snapshot's
+  Written daily by `scripts/build_data.py` from the official FPL API. `snapshots/<season>/index.json` now carries each snapshot's
   `backfilled` flag and arrival date (`meta`) so the Metric page can apply HINDSIGHT without downloading every snapshot.
 - `formula.js`: the formula language. Hand-written tokenizer, parser and evaluator; no `eval`, unknown words are rejected.
   Stats are totals over the player's matches; `per90 / per_start / per_match / per_million` are rates over the same matches;

@@ -1,7 +1,7 @@
-name: Weekly Stat Sheet + snapshot
+name: Daily Stat Sheet + snapshot
 on:
   schedule:
-    - cron: "0 7 * * 1"   # Mondays 07:00 UTC, after the weekend matchweek finishes
+    - cron: "17 7 * * *"   # every day 07:17 UTC, so a matchweek lands the morning after it is final, whatever day it ends
   workflow_dispatch:
 permissions:
   contents: write
@@ -16,4 +16,4 @@ jobs:
           git config user.name "statlab-bot"
           git config user.email "statlab-bot@users.noreply.github.com"
           git add data.json snapshots matches
-          git diff --cached --quiet || (git commit -m "Weekly data update" && git push)
+          git diff --cached --quiet || (git commit -m "Daily data update" && git push)
