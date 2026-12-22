@@ -139,18 +139,19 @@ function renderPair() {
   $app.innerHTML = `
   <div class="screen" id="pair">
     <button class="kit half ${isLight(ca)?'dark':''}" style="${kitStyle(ca)}" data-pick="a" aria-label="Change first player: ${esc(a.n)}">
-      <span class="top"><button class="d brand" id="tohome" aria-label="Back to Home">← STATLAB FC</button><span>HOT PAIR · MW${mwNow()}</span></span>
+      <span class="top"><span>HOT PAIR · MW${mwNow()}</span></span>
       <span><span class="tag">${esc(DATA.teams[a.t].n.toUpperCase())} · ${POS[a.p].toUpperCase()} ⌄</span><span class="nm d" style="${nmFs(a.n,1)}">${esc(a.n)}</span></span>
     </button>
     <button class="kit half ${isLight(cb)?'dark':''}" style="${kitStyle(cb)};padding:104px 24px 116px" data-pick="b" aria-label="Change second player: ${esc(b.n)}">
       <span><span class="nm d" style="${nmFs(b.n,1)}">${esc(b.n)}</span><span class="tag">${esc(DATA.teams[b.t].n.toUpperCase())} · ${POS[b.p].toUpperCase()} ⌄</span></span>
     </button>
+    <button class="d brand ${isLight(ca)?'dark':''}" id="tohome" aria-label="Back to Home">← STATLAB FC</button>
     <div class="stampv d" style="top:50%">WHO'S BETTER?</div>
     <div class="actions"><button class="howbtn" id="how" aria-haspopup="dialog"><b>?</b> HOW IT WORKS · 4 STEPS</button><button class="pill lime d" id="settle" style="background:var(--night)">SETTLE IT <span style="font-family:system-ui">→</span></button></div>
   </div>`;
   $app.querySelectorAll('[data-pick]').forEach(el => el.onclick = () => openPicker(el.dataset.pick));
-  document.getElementById('settle').onclick = () => { S.draftId = null; S.remix = null; startFlip(); };
-  document.getElementById('tohome').onclick = e => { e.stopPropagation(); setScreen('home'); };
+  document.getElementById('settle').onclick = startFlip;
+  document.getElementById('tohome').onclick = () => setScreen('home');
   document.getElementById('how').onclick = openGuide;
   if (!localStorage.getItem('sl_guide')) setTimeout(openGuide, 700);
 }
@@ -178,6 +179,8 @@ function openGuide() {
 }
 
 function startFlip() {
+  // a fresh debate: nothing carries over from an abandoned Counter, Remix or draft
+  S.counter = null; S.remix = null; S.draftId = null; S.draftName = null; S.thr = DEF_THR;
   S.w = defaults(); S.more = false; S.backTo = 'pair';
   const a = BYID.get(S.a), b = BYID.get(S.b);
   S.startLeader = score(a, S.w) >= score(b, S.w) ? 'a' : 'b';

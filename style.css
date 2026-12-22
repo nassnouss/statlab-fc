@@ -47,7 +47,11 @@ a{color:var(--lime)}
 .stampv{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(-4deg);background:var(--night);border:3px solid var(--lime);padding:12px 18px;text-align:center;box-shadow:0 0 40px rgba(198,255,61,.35);pointer-events:none;white-space:nowrap;color:var(--lime);font-size:30px}
 
 /* home */
-#pair .half{flex:1;min-height:42dvh}
+#pair{position:relative}
+#pair .half{flex:1 0 auto;min-height:50dvh}
+#pair .top{justify-content:flex-end;min-height:22px}
+#pair #tohome{position:absolute;left:14px;top:20px;padding:10px;z-index:1} /* a sibling of the kit: a button inside a button breaks the page in many browsers */
+#pair #tohome.dark{color:var(--night)}
 #pair .actions{position:absolute;left:24px;right:24px;bottom:22px}
 .homefoot{position:absolute;left:0;right:0;bottom:92px;text-align:center;font-size:11px;letter-spacing:.12em;color:var(--night);opacity:.8}
 
