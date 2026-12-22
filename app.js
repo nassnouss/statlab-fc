@@ -607,12 +607,13 @@ function fixtureLine() {
 }
 function renderHome() {
   const [ha, hb] = hotPair();
-  const nd = drafts().length, nl = lsGet('sl_takes', []).length;
+  const nd = drafts().length;
   const returning = !!(localStorage.getItem('sl_handle') || nd);
   const door = (go, title, sub, cls = '') => `<button class="door ${cls}" data-go="${go}"><span class="d dn">${title}</span><span class="ds" id="ds-${go}">${sub}</span><span class="arr" aria-hidden="true">→</span></button>`;
   const settle = door('settle', 'SETTLE A DEBATE', `${esc(ha.n)} or ${esc(hb.n)}?`, returning ? 'sm' : 'lead');
   const hot = door('hot', 'HOT TAKES', Cloud.on ? 'Fresh locked takes. Counter them or remix them.' : 'Needs the server, which isn’t set up yet.');
-  const mine = door('takes', 'MY TAKES', [nl && `${nl} locked`, nd && `${nd} draft${nd > 1 ? 's' : ''}`].filter(Boolean).join(' · ') || 'Drafts, locked and archived', returning ? 'lead' : '');
+  const mineSub = nl => [nl && `${nl} locked`, nd && `${nd} draft${nd > 1 ? 's' : ''}`].filter(Boolean).join(' · ') || 'Drafts, locked and archived';
+  const mine = door('takes', 'MY TAKES', mineSub(0), returning ? 'lead' : '');   // the locked count is filled in below, from the same list My takes shows
   const lab = door('metrics', 'THE METRIC LAB', 'Invent a stat. The season tests it. See if yours beats xG+xA.', returning ? 'sm' : '');
   const doors = returning ? [mine, lab, settle, hot, '<div id="duelslot"></div>'] : [settle, lab, hot, '<div id="duelslot"></div>', mine];
   $app.innerHTML = `
@@ -629,6 +630,9 @@ function renderHome() {
   };
   document.getElementById('find').onclick = () => openPicker(null, openPlayer);
   document.getElementById('how2').onclick = openGuide;
+  myTakes().then(({ list, arch }) => {
+    const m = document.getElementById('ds-takes'); if (m && S.screen === 'home') m.textContent = mineSub(list.filter(t => !arch.has(t.sid)).length);
+  });
   loadFeed().then(f => {
     if (!f || S.screen !== 'home') return;
     const h = document.getElementById('ds-hot'); if (h) h.textContent = f.recent.length ? `${f.recent.length} recent takes. Counter them or remix them.` : 'Nothing locked yet. Be the first.';
@@ -738,6 +742,11 @@ async function renderDuels() {
 
 // ---------- MY TAKES (SPEC 4.2) ----------
 function localTakes() { return lsGet('sl_takes', []).map(e => { try { return b64d(e); } catch { return null; } }).filter(Boolean); }
+// Your takes and which are archived: the account's when the server answers, otherwise the ones saved on this device.
+async function myTakes() {
+  if (Cloud.on) { try { const [list, arch] = await Promise.all([Cloud.mine(), Cloud.archivedIds()]); return { list, arch, offline: false }; } catch {} }
+  return { list: localTakes(), arch: new Set(), offline: true };
+}
 async function renderTakes() {
   const tab = (k, l) => `<button class="chip ${S.tab === k ? 'on' : ''}" data-t="${k}" role="tab" aria-selected="${S.tab === k}">${l}</button>`;
   $app.innerHTML = `<div class="screen" id="takesv">${topbar('MY TAKES')}
@@ -755,8 +764,7 @@ async function renderTakes() {
       if (o) openDraft(drafts().find(d => d.id === o.dataset.open)); else if (x) { dropDraft(x.dataset.del); toast('Draft deleted.'); renderTakes(); } };
     return;
   }
-  let list, arch = new Set(), offline = false;
-  if (Cloud.on) { try { [list, arch] = await Promise.all([Cloud.mine(), Cloud.archivedIds()]); } catch { list = localTakes(); offline = true; } } else { list = localTakes(); offline = true; }
+  const { list, arch, offline } = await myTakes();
   if (S.screen !== 'takes' || S.tab === 'drafts') return;
   const want = S.tab === 'archived';
   const rows = list.filter(t => !want ? !arch.has(t.sid) : arch.has(t.sid));
