@@ -19,6 +19,12 @@ Commit `data.json`. Receipts store their own Top 5, so old links keep working.
 - Flip price compares weights in real units (weight ÷ scale), so "a tackle at 0.10× a goal" is a true exchange rate.
 - Receipts live in the URL hash (`#r=...`), no backend. Handle and your takes are saved in localStorage.
 
+## Guess First (the front page)
+`guess.js` shows a football saying, takes a True or False guess, then reveals the answer. Answers and how each was checked live in its
+`HUNCHES` list; they come from past FPL seasons and are updated by hand. Progress is saved on the device. Everything else sits behind More (`#home`).
+Fan votes need `supabase/hunches.sql`, run once after `setup.sql`. Without it the game works and simply shows no vote line.
+Test: `node tests/guess.test.js`.
+
 ## Settle a debate
 `debate.js` draws a new pair on every visit to Home and on every tap of NEW PAIR. Both players share a position, are regular starters at
 different clubs, and are close in style (per-90 xG, xA, creativity, tackles, recoveries, blocks), so full-backs meet full-backs and wingers

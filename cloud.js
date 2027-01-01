@@ -192,5 +192,13 @@ async function adoptedByMe() {
 }
 async function adopt(id) { await account(); const { error } = await sb.from('metric_adopts').insert({ metric_id:id }); if (error && error.code !== '23505') throw error; }
 async function unadopt(id) { await account(); const { error } = await sb.from('metric_adopts').delete().eq('metric_id', id); if (error) throw error; }
-window.Cloud = { publishMetric, getMetric, recentMetrics, metricsBy, forksOf, adoptions, adoptedByMe, adopt, unadopt, nextDay, on, handle, claim, save, get, mine, counters, me, recent, duels, about, archivedIds, isArchived, archive, unarchive, undo, markShared, isShared };
+// ---------- Guess First votes (see supabase/hunches.sql): one per account per hunch, first guess counts, only totals are readable ----------
+async function vote(hunch, guess) { await account(); const { error } = await sb.from('hunch_votes').insert({ hunch, guess }); if (error && error.code !== '23505') throw error; }
+async function hunchCounts() {
+  await client();
+  const { data, error } = await sb.rpc('hunch_counts');
+  if (error) throw error;
+  return Object.fromEntries(data.map(r => [r.hunch, { yes:r.yes, n:r.n }]));
+}
+window.Cloud = { vote, hunchCounts, publishMetric, getMetric, recentMetrics, metricsBy, forksOf, adoptions, adoptedByMe, adopt, unadopt, nextDay, on, handle, claim, save, get, mine, counters, me, recent, duels, about, archivedIds, isArchived, archive, unarchive, undo, markShared, isShared };
 })();
