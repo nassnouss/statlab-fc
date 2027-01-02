@@ -24,7 +24,7 @@ const DEF_THR = 450, BASE_THR = 450, WMAX = 3;
 const defaults = () => Object.fromEntries(DIALS.map(d => [d.k, d.def]));
 
 let DATA, BYID = new Map(), BYNAME = new Map(), SCALE = {};
-const S = { screen:'home', pid:null, tab:'locked', filter:'all', a:null, b:null, w:defaults(), thr:DEF_THR, startLeader:null, flipped:false, more:false, receipt:null };
+const S = { screen:'guess', pid:null, tab:'locked', filter:'all', a:null, b:null, w:defaults(), thr:DEF_THR, startLeader:null, flipped:false, more:false, receipt:null };
 
 const $app = document.getElementById('app');
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -123,7 +123,7 @@ function setScreen(name) { S.screen = name; render(); window.scrollTo(0,0); }
 
 function render() {
   clearInterval(S.tick);
-  ({ home:renderHome, pair:renderPair, flip:renderFlip, lock:renderLock, receipt:renderReceipt, takes:renderTakes, hot:renderHot, duels:renderDuels, player:renderPlayer, metrics:renderMetrics, metric:renderMetric, author:renderAuthor })[S.screen]();
+  ({ guess:renderGuess, home:renderHome, pair:renderPair, flip:renderFlip, lock:renderLock, receipt:renderReceipt, takes:renderTakes, hot:renderHot, duels:renderDuels, player:renderPlayer, metrics:renderMetrics, metric:renderMetric, author:renderAuthor })[S.screen]();
 }
 
 function kitStyle(c) { return `background-color:${c};`; }
@@ -601,6 +601,15 @@ function fixtureLine() {
   const d = new Date(f.ko);
   return `NEXT UP · ${n(f.h)} v ${n(f.a)} · ${d.toLocaleDateString('en-GB', { weekday:'short', day:'numeric', month:'short' })}, ${d.toLocaleTimeString('en-GB', { hour:'2-digit', minute:'2-digit' })}`;
 }
+// The front page (guess.js). Everything else sits behind More, on Home.
+function renderGuess() {
+  Guess.mount($app, {
+    load: () => lsGet('sl_guess', null), save: v => lsSet('sl_guess', v),
+    go: s => { history.pushState(null, '', '#' + s); setScreen(s); },
+    vote: (id, g) => Cloud.on ? Cloud.vote(id, g) : Promise.resolve(),
+    counts: () => Cloud.on ? Cloud.hunchCounts() : Promise.reject(new Error('cloud off')),
+  });
+}
 function renderHome() {
   const [ha, hb] = newPair();
   const nd = drafts().length;
@@ -611,18 +620,20 @@ function renderHome() {
   const mineSub = nl => [nl && `${nl} locked`, nd && `${nd} draft${nd > 1 ? 's' : ''}`].filter(Boolean).join(' · ') || 'Drafts, locked and archived';
   const mine = door('takes', 'MY TAKES', mineSub(0), returning ? 'lead' : '');   // the locked count is filled in below, from the same list My takes shows
   const lab = door('metrics', 'THE METRIC LAB', 'Invent a stat. The season tests it. See if yours beats xG+xA.', returning ? 'sm' : '');
+  const guess = door('guess', 'TRUE OR FALSE?', 'Football fans say a lot of things. Find out which are true.', 'sm');
   const doors = returning ? [mine, lab, settle, hot, '<div id="duelslot"></div>'] : [settle, lab, hot, '<div id="duelslot"></div>', mine];
   $app.innerHTML = `
   <div class="screen" id="homev">
     <div class="hh"><span class="d brand">STATLAB FC</span><span class="mw d">MW${mwNow()}</span></div>
     <div class="fx">${esc(fixtureLine())}</div>
     <button class="srch" id="find" aria-label="Find a player"><span aria-hidden="true">⌕</span> Find a player</button>
-    <nav class="doors" aria-label="Where to?">${doors.join('')}</nav>
+    <nav class="doors" aria-label="Where to?">${guess}${doors.join('')}</nav>
     <div class="homefoot2"><button id="how2">How it works</button> · Stat Sheet updated ${esc(DATA.updated)}</div>
   </div>`;
   $app.querySelector('.doors').onclick = e => {
     const b = e.target.closest('[data-go]'); if (!b) return;
-    if (b.dataset.go === 'settle') { S.a = ha.id; S.b = hb.id; setScreen('pair'); } else setScreen(b.dataset.go);
+    if (b.dataset.go === 'settle') { S.a = ha.id; S.b = hb.id; setScreen('pair'); }
+    else { if (b.dataset.go === 'guess') history.pushState(null, '', location.pathname); setScreen(b.dataset.go); }
   };
   document.getElementById('find').onclick = () => openPicker(null, openPlayer);
   document.getElementById('how2').onclick = openGuide;
@@ -637,7 +648,7 @@ function renderHome() {
   }).catch(() => {});
 }
 function topbar(title, back) { return `<div class="tb"><button class="tback" id="tback">← ${back || 'HOME'}</button><span class="d tt">${title}</span></div>`; }
-const backHome = () => { history.replaceState(null, '', location.pathname); setScreen('home'); };
+const backHome = () => { history.replaceState(null, '', '#home'); setScreen('home'); };
 
 // ---------- rows (Hot takes, player pages) ----------
 const ROWS = new Map(), GR = new Map();
@@ -1126,9 +1137,10 @@ async function route() {
       S.metric = { name: String(o.n || 'Untitled metric').slice(0, 40), claim: String(o.c || '').slice(0, 120), formula: o.f, pos: pos.length ? pos : [1, 2, 3, 4], target: Metric.TARGETS[o.t] ? o.t : 'pts90', thr: 450, forkOf: o.fk ? String(o.fk).slice(0, 80) : null, forkId: UUID.test(o.fi || '') ? o.fi : null, forkHouse: HOUSE_ID.test(o.fh || '') ? o.fh : null, by: 'you' };
       setScreen('metric'); return; } catch { toast("That metric link is mangled."); } }
   if (location.hash === '#metrics') { setScreen('metrics'); return; }
+  if (location.hash === '#home') { S.receipt = null; setScreen('home'); return; }
   const pm = location.hash.match(/^#p=(\d+)$/);
   if (pm && BYID.get(+pm[1])) { S.pid = +pm[1]; S.backTo = S.backTo || 'home'; setScreen('player'); return; }
-  if (['receipt', 'player', 'metric', 'author'].includes(S.screen)) { S.receipt = null; S.screen = 'home'; }
+  if (['home', 'metrics', 'receipt', 'player', 'metric', 'author'].includes(S.screen)) { S.receipt = null; S.screen = 'guess'; }   // a bare address is the front page
   render();
 }
 async function boot() {
